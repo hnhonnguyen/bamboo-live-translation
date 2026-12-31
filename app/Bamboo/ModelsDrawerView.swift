@@ -78,7 +78,7 @@ struct ModelsDrawerView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
-                    .liquidGlassRounded(radius: 14, tint: Palette.green, interactive: true)
+                    .liquidGlassRounded(radius: 14, tint: Palette.greenFill, interactive: true)
                 }
                 .buttonStyle(PressableStyle())
                 .padding(.top, 4)
@@ -89,22 +89,8 @@ struct ModelsDrawerView: View {
         .glassInset(
             radius: 18,
             tint: model.bulk.active || model.missingEssential.isEmpty ? Palette.green.opacity(0.12) : Palette.amber.opacity(0.12),
-            border: Color.white.opacity(0.55)
+            border: Palette.insetBorder
         )
-    }
-
-    private var essentialsBackground: LinearGradient {
-        if model.bulk.active {
-            return LinearGradient(colors: [Color(hex: 0xF0F8EF), Color(hex: 0xE9F4EA)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        }
-        if model.missingEssential.isEmpty {
-            return LinearGradient(colors: [Color(hex: 0xEEF8ED), Color(hex: 0xE6F3E8)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        }
-        return LinearGradient(colors: [Color(hex: 0xFDF6E6), Color(hex: 0xFBF3DF)], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
-    private var essentialsBorder: Color {
-        model.bulk.active || model.missingEssential.isEmpty ? Color(hex: 0xC9E2CC) : Palette.amberBorder
     }
 
     // MARK: - MT
@@ -228,7 +214,7 @@ struct ModelsDrawerView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .glassInset(radius: 15, tint: Color.white.opacity(0.22), border: Color.white.opacity(0.55))
+            .glassInset(radius: 15, tint: Palette.insetFillStrong, border: Palette.insetBorder)
 
             Text("Ngôn ngữ đích khác tiếng Việt / tiếng Anh sẽ đọc bằng giọng hệ thống macOS (say) nếu máy đã cài giọng đó; nếu chưa có, bản dịch vẫn hiển thị đầy đủ.")
                 .font(uiFont(11.5))
@@ -309,8 +295,8 @@ struct ModelFileRow: View {
         .padding(.vertical, 10)
         .glassInset(
             radius: 15,
-            tint: active ? Palette.green.opacity(0.12) : Color.white.opacity(0.22),
-            border: active ? Palette.green.opacity(0.32) : Color.white.opacity(0.55)
+            tint: active ? Palette.green.opacity(0.12) : Palette.insetFillStrong,
+            border: active ? Palette.green.opacity(0.32) : Palette.insetBorder
         )
     }
 
@@ -409,8 +395,8 @@ struct PackRowView: View {
         .padding(.vertical, 8)
         .glassInset(
             radius: 13,
-            tint: usedNow ? Palette.green.opacity(0.14) : Color.white.opacity(0.20),
-            border: usedNow ? Palette.green.opacity(0.35) : Color.white.opacity(0.50)
+            tint: usedNow ? Palette.green.opacity(0.14) : Palette.insetFillStrong,
+            border: usedNow ? Palette.green.opacity(0.35) : Palette.insetBorder
         )
     }
 }

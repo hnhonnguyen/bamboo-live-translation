@@ -23,7 +23,7 @@ struct HistoryPanelView: View {
                         .foregroundColor(Palette.ink3)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.07))
+                        .background(Palette.neutralFill)
                         .clipShape(Capsule())
                 }
                 Spacer()
@@ -52,7 +52,7 @@ struct HistoryPanelView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
 
-            Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
+            Rectangle().fill(Palette.divider).frame(height: 1)
 
             ScrollView {
                 LazyVStack(spacing: 3) {
@@ -112,7 +112,7 @@ struct BambooIllustration: View {
             let w = size.width
             let h = size.height
             // ground
-            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.18, y: h * 0.86, width: w * 0.64, height: h * 0.1)), with: .color(Color(hex: 0xE3DED0)))
+            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.18, y: h * 0.86, width: w * 0.64, height: h * 0.1)), with: .color(Palette.line))
             let stalks: [(CGFloat, CGFloat, CGFloat, CGFloat, UInt32)] = [
                 (0.33, 0.085, 0.24, 0.86, 0xCFE5C2),
                 (0.50, 0.095, 0.12, 0.86, 0xB7D9A4),
@@ -172,7 +172,7 @@ struct LiveHistoryRow: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(Palette.red)
                 .frame(width: 30, height: 30)
-                .background(Color(hex: 0xFBE0D9))
+                .background(Palette.red.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(partial.isEmpty ? "Đang nghe…" : partial)
@@ -190,7 +190,7 @@ struct LiveHistoryRow: View {
             Spacer(minLength: 0)
         }
         .padding(10)
-        .glassInset(radius: 16, tint: Palette.red.opacity(0.08), border: Color.white.opacity(0.6))
+        .glassInset(radius: 16, tint: Palette.red.opacity(0.08), border: Palette.insetBorder)
     }
 }
 
@@ -287,7 +287,7 @@ struct SessionHistoryCard: View {
         .padding(.vertical, 9)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(selected ? Color.white.opacity(0.42) : (group.active ? Palette.red.opacity(0.07) : (hovering.value ? Color.white.opacity(0.22) : Color.clear)))
+                .fill(selected ? Palette.selectionFill : (group.active ? Palette.red.opacity(0.07) : (hovering.value ? Palette.hoverFill : Color.clear)))
         )
         .overlay(alignment: .leading) {
             if selected {
@@ -298,7 +298,7 @@ struct SessionHistoryCard: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(selected ? Color.white.opacity(0.75) : (group.active ? Palette.red.opacity(0.22) : Color.clear), lineWidth: 1)
+                .strokeBorder(selected ? Palette.selectionBorder : (group.active ? Palette.red.opacity(0.22) : Color.clear), lineWidth: 1)
         )
         .contentShape(Rectangle())
         .onHover { hovering.value = $0 }
@@ -324,7 +324,7 @@ struct SessionHistoryCard: View {
         switch group.source {
         case "mic": return Palette.green.opacity(0.16)
         case "system": return Palette.violet.opacity(0.16)
-        default: return Color.black.opacity(0.06)
+        default: return Palette.neutralFill
         }
     }
 }
@@ -392,7 +392,7 @@ struct HistoryRowView: View {
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(selected ? Color.white.opacity(0.42) : (hovering.value ? Color.white.opacity(0.22) : Color.clear))
+                .fill(selected ? Palette.selectionFill : (hovering.value ? Palette.hoverFill : Color.clear))
         )
         .overlay(alignment: .leading) {
             if selected {
@@ -403,7 +403,7 @@ struct HistoryRowView: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(selected ? Color.white.opacity(0.75) : Color.clear, lineWidth: 1)
+                .strokeBorder(selected ? Palette.selectionBorder : Color.clear, lineWidth: 1)
         )
         .contentShape(Rectangle())
         .onHover { hovering.value = $0 }
@@ -470,10 +470,10 @@ struct HistoryRowView: View {
     private func color(for s: StepStatus) -> Color {
         switch s {
         case .done: return Palette.green2
-        case .input: return Color(hex: 0x5A8FCA)
-        case .running, .pending: return Color(hex: 0xE0A33A)
-        case .error: return Color(hex: 0xD85745)
-        case .skipped: return Color(hex: 0xD8D3C5)
+        case .input: return Palette.blue
+        case .running, .pending: return Palette.amber
+        case .error: return Palette.red
+        case .skipped: return Palette.ink4
         }
     }
 }

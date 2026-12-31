@@ -14,6 +14,7 @@ struct SettingsDrawerView: View {
             trailing: { EmptyView() }
         ) {
             VStack(alignment: .leading, spacing: 22) {
+                themeSection
                 ttsSection
                 liveSection
                 mtSection
@@ -27,7 +28,63 @@ struct SettingsDrawerView: View {
     }
 
     private func rowDivider() -> some View {
-        Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
+        Rectangle().fill(Palette.divider).frame(height: 1)
+    }
+
+    // MARK: - Theme
+
+    private var themeSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DrawerSectionTitle(title: "Giao diện", detail: "Sáng · Tối · Trong suốt")
+                .padding(.bottom, 2)
+            rowDivider()
+            HStack(spacing: 8) {
+                ForEach(AppTheme.allCases) { theme in
+                    themeCard(theme)
+                }
+            }
+            .padding(.vertical, 12)
+            Text("**Trong suốt** dùng cửa sổ kính thật, thấy desktop phía sau và tự theo chế độ Sáng/Tối của macOS.")
+                .font(uiFont(11.5))
+                .lineSpacing(2)
+                .foregroundColor(Palette.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 12)
+            rowDivider()
+        }
+    }
+
+    private func themeCard(_ theme: AppTheme) -> some View {
+        let selected = model.theme == theme
+        return Button {
+            model.update { $0.theme = theme.rawValue }
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: theme.icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(height: 20)
+                Text(theme.title)
+                    .font(uiFont(12.5, .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(theme.subtitle)
+                    .font(uiFont(10.5))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .opacity(selected ? 0.85 : 0.75)
+            }
+            .foregroundColor(selected ? Palette.greenDeep : Palette.ink2)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 4)
+            .glassInset(
+                radius: 14,
+                tint: selected ? Palette.green.opacity(0.18) : Palette.insetFill,
+                border: selected ? Palette.green.opacity(0.42) : Palette.insetBorder
+            )
+        }
+        .buttonStyle(PressableStyle())
+        .help(theme == .glass ? "Cửa sổ trong suốt, thấy desktop phía sau" : "Giao diện \(theme.title.lowercased())")
     }
 
     // MARK: - TTS
@@ -104,15 +161,15 @@ struct SettingsDrawerView: View {
                                 .padding(.horizontal, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(model.settings.live_beam == beam ? Color.white : Color.clear)
+                                        .fill(model.settings.live_beam == beam ? Palette.selectedPill : Color.clear)
                                 )
-                                .shadow(color: model.settings.live_beam == beam ? .black.opacity(0.12) : .clear, radius: 2, x: 0, y: 1)
+                                .shadow(color: model.settings.live_beam == beam ? Palette.shadow : .clear, radius: 2, x: 0, y: 1)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(3)
-                .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .background(Palette.insetFillStrong, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             }
             .padding(.vertical, 11)
             rowDivider()
@@ -193,7 +250,7 @@ struct SettingsDrawerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
-                .glassInset(radius: 12, tint: Color.white.opacity(0.22), border: Color.white.opacity(0.55))
+                .glassInset(radius: 12, tint: Palette.insetFill, border: Palette.insetBorder)
                 .padding(.vertical, 10)
             rowDivider()
             HStack(alignment: .center, spacing: 14) {

@@ -20,7 +20,7 @@ App **SwiftUI** native với giao diện **Apple Liquid Glass** (macOS 26; tự 
 
 ## Tính năng
 
-- **Giao diện Liquid Glass**: toàn bộ cửa sổ dùng nền mesh nhiều màu, các khung/thanh/nút là vật liệu kính trong suốt native của macOS 26 (`glassEffect`, `GlassEffectContainer`, nút tương tác), giữ nguyên bố cục và chế độ sáng; macOS 14.2–15 tự dùng material mờ.
+- **3 giao diện Liquid Glass** trong **Cài đặt → Giao diện**: **Sáng** (mặc định, nền mesh dịu), **Tối** (nền mesh tối, chữ sáng) và **Trong suốt** (cửa sổ kính thật, làm mờ desktop phía sau bằng vibrancy + lớp phủ tăng opacity để vẫn dễ đọc; tự đồng bộ Sáng/Tối theo cấu hình macOS). Các khung/thanh/nút là vật liệu kính trong suốt native của macOS 26 (`glassEffect`, `GlassEffectContainer`, nút tương tác); macOS 14.2–15 tự dùng material mờ.
 - **Một pipeline 3 bước, nhập được ở bất kỳ bước nào** — mỗi lượt đều có đủ 3 đầu ra (bản phiên âm / bản dịch / âm thanh) và được lưu vào Lịch sử kèm WAV:
   1. **Nghe trực tiếp từ máy** — chọn nguồn ở thẻ 1: **Micro** hoặc **Âm thanh máy** (cuộc họp Zoom/Meet/Teams, YouTube, video…). Với âm thanh máy có thể nghe **toàn bộ âm thanh hệ thống (trừ Bamboo)** hoặc **chỉ một ứng dụng đang phát** (Chrome, Edge, Zoom…). Chữ hiện realtime, câu tự chốt theo VAD + end-of-turn của TinyASR, tự động dịch và đọc thành tiếng.
   2. **Tệp âm thanh** — chọn hoặc kéo thả `wav / mp3 / m4a / aac / flac / ogg / aiff` vào cửa sổ.
@@ -87,7 +87,7 @@ Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyA
 
 ```
 ~/Library/Application Support/com.bamboo.livetranslation/
-  settings.json          # ngôn ngữ, giọng, chế độ đọc, beam, temperature…
+  settings.json          # ngôn ngữ, giọng, chế độ đọc, giao diện (light/dark/glass), beam, temperature…
   history.json           # 300 lượt gần nhất
   audio/<job-id>.wav                 # TTS của lượt tệp / văn bản (24 kHz mono)
   audio/session-<id>-src.wav         # bản ghi gốc của phiên nghe (16 kHz mono) — xuất "Audio gốc"

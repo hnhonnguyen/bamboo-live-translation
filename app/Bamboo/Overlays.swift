@@ -77,7 +77,7 @@ struct ToastRow: View {
 struct DropOverlayView: View {
     var body: some View {
         ZStack {
-            Color(hex: 0x0F4230, opacity: 0.55).ignoresSafeArea()
+            Palette.dropScrim.ignoresSafeArea()
             VStack(spacing: 8) {
                 Image(systemName: "waveform.badge.plus")
                     .font(.system(size: 34, weight: .medium))

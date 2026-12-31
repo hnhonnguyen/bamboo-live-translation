@@ -55,6 +55,8 @@ pub struct Settings {
     pub max_new_tokens: usize,
     /// Playback speed of the synthesized speech (0.5 – 2.0, 1.0 = normal).
     pub tts_speed: f32,
+    /// UI theme: "light", "dark", or "glass" (transparent Liquid Glass window).
+    pub theme: String,
 }
 
 impl Default for Settings {
@@ -70,6 +72,7 @@ impl Default for Settings {
             mt_temperature: 0.7,
             max_new_tokens: 2048,
             tts_speed: 1.0,
+            theme: "light".into(),
         }
     }
 }
@@ -489,6 +492,9 @@ pub fn sane_settings(mut s: Settings) -> Settings {
     s.mt_temperature = s.mt_temperature.clamp(0.0, 1.5);
     s.max_new_tokens = s.max_new_tokens.clamp(64, 4096);
     s.tts_speed = s.tts_speed.clamp(0.5, 2.0);
+    if !matches!(s.theme.as_str(), "light" | "dark" | "glass") {
+        s.theme = "light".into();
+    }
     s
 }
 
@@ -512,5 +518,15 @@ mod tests {
         let s = sane_settings(Settings { source_lang: "auto".into(), target_lang: "auto".into(), ..Default::default() });
         assert_eq!(s.source_lang, "auto");
         assert_eq!(s.target_lang, "en");
+    }
+
+    #[test]
+    fn theme_defaults_to_light_and_rejects_unknown() {
+        let s = sane_settings(Settings::default());
+        assert_eq!(s.theme, "light");
+        let s = sane_settings(Settings { theme: "dark".into(), ..Default::default() });
+        assert_eq!(s.theme, "dark");
+        let s = sane_settings(Settings { theme: "neon".into(), ..Default::default() });
+        assert_eq!(s.theme, "light");
     }
 }

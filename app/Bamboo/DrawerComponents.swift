@@ -28,7 +28,7 @@ struct DrawerContainer<Content: View, Trailing: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            Color(hex: 0x0B1F16, opacity: 0.18)
+            Palette.scrim
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { onClose() }
@@ -65,7 +65,7 @@ struct DrawerContainer<Content: View, Trailing: View>: View {
                 .padding(.top, 20)
                 .padding(.bottom, 14)
 
-                Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
+                Rectangle().fill(Palette.divider).frame(height: 1)
 
                 ScrollView {
                     content
@@ -99,7 +99,7 @@ struct ProgressBarView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.black.opacity(0.09))
+                Capsule().fill(Palette.neutralFillStrong)
                 if let p = progress {
                     Capsule()
                         .fill(LinearGradient(colors: [Palette.green2, Palette.bamboo], startPoint: .leading, endPoint: .trailing))
@@ -153,7 +153,7 @@ struct MiniButton: View {
 
     private var background: Color {
         switch kind {
-        case .plain: return Color.white.opacity(0.26)
+        case .plain: return Palette.insetFillStrong
         case .primary: return Palette.green.opacity(0.20)
         case .danger: return Palette.red.opacity(0.16)
         }
@@ -161,7 +161,7 @@ struct MiniButton: View {
 
     private var border: Color {
         switch kind {
-        case .plain: return Color.white.opacity(0.60)
+        case .plain: return Palette.insetBorder
         case .primary: return Palette.green.opacity(0.35)
         case .danger: return Palette.red.opacity(0.30)
         }
@@ -178,12 +178,12 @@ struct ToggleSwitchView: View {
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(isOn ? Palette.green2 : Color.black.opacity(0.16))
+                    .fill(isOn ? Palette.green2 : Palette.neutralFillStrong)
                     .frame(width: 42, height: 25)
                 Circle()
                     .fill(Color.white)
                     .frame(width: 19, height: 19)
-                    .shadow(color: .black.opacity(0.25), radius: 1.5, x: 0, y: 1)
+                    .shadow(color: Palette.shadow, radius: 1.5, x: 0, y: 1)
                     .padding(3)
             }
             .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)

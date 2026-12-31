@@ -62,7 +62,7 @@ struct OriginTag: View {
             .foregroundColor(dim ? Palette.ink3 : Palette.amber)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(dim ? Color.black.opacity(0.06) : Palette.amber.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(dim ? Palette.neutralFill : Palette.amber.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -189,7 +189,7 @@ struct StageNoteView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .foregroundColor(warn ? Color(hex: 0x98651C) : Palette.ink3)
+        .foregroundColor(warn ? Palette.amber : Palette.ink3)
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
@@ -207,7 +207,7 @@ struct LiveDraftView: View {
                 Text("ĐANG NGHE…")
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
-                    .foregroundColor(Color(hex: 0xB23A2A))
+                    .foregroundColor(Palette.red)
                 if let code = model.livePartialLang, !model.livePartial.isEmpty {
                     Text(model.lang(code)?.native ?? code)
                         .font(uiFont(10, .semibold))
@@ -230,7 +230,7 @@ struct LiveDraftView: View {
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundColor(Color(hex: 0x98651C))
+                .foregroundColor(Palette.amber)
             }
             if model.livePartial.isEmpty {
                 Text(model.inputSourceKind == "system"
@@ -259,7 +259,7 @@ struct LiveDraftView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .glassInset(radius: 16, tint: Palette.red.opacity(0.08), border: Color.white.opacity(0.6))
+        .glassInset(radius: 16, tint: Palette.red.opacity(0.08), border: Palette.insetBorder)
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
     }
@@ -329,7 +329,7 @@ struct TextEntryView: View {
                     .frame(width: 32, height: 32)
                     .liquidGlassRounded(
                         radius: 11,
-                        tint: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray.opacity(0.35) : Palette.green,
+                        tint: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Palette.neutralFillStrong : Palette.greenFill,
                         interactive: true
                     )
             }
@@ -340,7 +340,7 @@ struct TextEntryView: View {
         .padding(.leading, 12)
         .padding(.trailing, 5)
         .padding(.vertical, 5)
-        .glassInset(radius: 15, tint: Color.white.opacity(0.26), border: Color.white.opacity(0.55))
+        .glassInset(radius: 15, tint: Palette.insetFillStrong, border: Palette.insetBorder)
     }
 }
 
@@ -377,7 +377,7 @@ struct VoiceMenuView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .glassInset(radius: 11, tint: Color.white.opacity(0.24), border: Color.white.opacity(0.55))
+                .glassInset(radius: 11, tint: Palette.insetFill, border: Palette.insetBorder)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -447,7 +447,7 @@ struct TtsPlayerView: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.white)
                     .frame(width: 46, height: 46)
-                    .background(playing ? Color(hex: 0x174F39) : Palette.green)
+                    .background(playing ? Palette.greenFillDeep : Palette.greenFill)
                     .clipShape(Circle())
                     .shadow(color: Palette.green.opacity(0.35), radius: 6, x: 0, y: 4)
             }
@@ -457,7 +457,7 @@ struct TtsPlayerView: View {
             VStack(alignment: .leading, spacing: 7) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.black.opacity(0.10))
+                        Capsule().fill(Palette.neutralFillStrong)
                         Capsule()
                             .fill(LinearGradient(colors: [Palette.green2, Palette.bamboo], startPoint: .leading, endPoint: .trailing))
                             .frame(width: geo.size.width * CGFloat(progress))
@@ -496,7 +496,7 @@ struct TtsPlayerView: View {
             .help("Lưu tệp WAV")
         }
         .padding(12)
-        .glassInset(radius: 16, tint: Palette.green.opacity(0.08), border: Color.white.opacity(0.6))
+        .glassInset(radius: 16, tint: Palette.green.opacity(0.08), border: Palette.insetBorder)
     }
 
     private var voiceCaption: String {
@@ -568,8 +568,8 @@ struct SpeedControlView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .glassInsetCapsule(
-                            tint: selected(v) ? Palette.green.opacity(0.20) : Color.white.opacity(0.18),
-                            border: selected(v) ? Palette.green.opacity(0.35) : Color.white.opacity(0.50)
+                            tint: selected(v) ? Palette.green.opacity(0.20) : Palette.insetFillStrong,
+                            border: selected(v) ? Palette.green.opacity(0.35) : Palette.insetBorder
                         )
                 }
                 .buttonStyle(PressableStyle())

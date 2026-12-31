@@ -167,6 +167,8 @@ struct Settings: Codable, Equatable {
     var max_new_tokens: Int
     /// Playback speed of the synthesized speech (0.5 – 2.0, 1.0 = normal).
     var tts_speed: Double
+    /// UI theme: "light", "dark", or "glass" (transparent Liquid Glass window).
+    var theme: String
 
     static let `default` = Settings(
         source_lang: "vi",
@@ -178,7 +180,8 @@ struct Settings: Codable, Equatable {
         live_beam: 4,
         mt_temperature: 0.7,
         max_new_tokens: 2048,
-        tts_speed: 1.0
+        tts_speed: 1.0,
+        theme: "light"
     )
 }
 

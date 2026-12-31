@@ -80,8 +80,9 @@ struct RootView: View {
     @StateObject private var dragOver = StateBox(false)
 
     var body: some View {
+        let theme = model.theme
         ZStack {
-            AppBackground()
+            AppBackground(theme: theme)
 
             if !model.booted {
                 SplashView()
@@ -117,8 +118,9 @@ struct RootView: View {
             }
         }
         .frame(minWidth: 1180, minHeight: 720)
-        .background(Palette.bg)
-        .preferredColorScheme(.light)
+        .background(theme.isClear ? Color.clear : Palette.bg)
+        .background(WindowThemeConfigurator(theme: theme).frame(width: 0, height: 0))
+        .preferredColorScheme(theme.colorScheme)
         .onAppear { model.bootstrapIfNeeded() }
         .onDrop(of: [UTType.fileURL], isTargeted: $dragOver.value) { providers in
             model.handleDrop(providers: providers)

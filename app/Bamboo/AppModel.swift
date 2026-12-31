@@ -166,6 +166,9 @@ final class AppModel: ObservableObject {
         return out
     }
 
+    /// Active UI theme (falls back to light for unknown values).
+    var theme: AppTheme { AppTheme(rawValue: settings.theme) ?? .light }
+
     /// Currently displayed entry: the pinned one, otherwise the newest.
     var activeEntry: HistoryEntry? {
         let entries = historyEntries
@@ -648,8 +651,16 @@ final class AppModel: ObservableObject {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowedContentTypes = [.audio, .mpeg4Audio, .mpeg4Movie, .quickTimeMovie]
-        if panel.runModal() == .OK, let url = panel.url {
-            submitFile(url.path)
+        // Present asynchronously (sheet when possible) so clicking the button never blocks the
+        // SwiftUI main thread while macOS builds the file picker.
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            DispatchQueue.main.async { self?.submitFile(url.path) }
+        }
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            panel.begin(completionHandler: finish)
         }
     }
 

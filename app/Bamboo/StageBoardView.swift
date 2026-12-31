@@ -33,7 +33,7 @@ struct DashedLine: View {
                 p.move(to: .zero)
                 p.addLine(to: CGPoint(x: geo.size.width, y: 0))
             }
-            .stroke(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            .stroke(Palette.dashLine, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
         }
         .frame(height: 1)
     }
@@ -144,7 +144,7 @@ struct JobBarView: View {
                     .foregroundColor(Palette.ink2)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.07))
+                    .background(Palette.neutralFill)
                     .clipShape(Capsule())
             }
 
@@ -393,7 +393,7 @@ struct DialoguePaneView: View {
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .liquidGlassRounded(radius: 16, tint: Palette.red, interactive: true)
+                .liquidGlassRounded(radius: 16, tint: Palette.redFill, interactive: true)
             }
             .buttonStyle(PressableStyle())
         } else {
@@ -415,7 +415,7 @@ struct DialoguePaneView: View {
                 .foregroundColor(model.canLive && !model.liveStarting ? .white : Palette.ink3)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .liquidGlassRounded(radius: 16, tint: model.canLive && !model.liveStarting ? accentColor : Color.gray.opacity(0.30), interactive: true)
+                .liquidGlassRounded(radius: 16, tint: model.canLive && !model.liveStarting ? accentColor : Palette.neutralFillStrong, interactive: true)
             }
             .buttonStyle(PressableStyle())
             .disabled(model.liveStarting || !model.canLive)
@@ -445,7 +445,7 @@ struct DialoguePaneView: View {
     }
 
     private var isSystem: Bool { model.inputSourceKind == "system" }
-    private var accentColor: Color { isSystem ? Palette.violet : Palette.green }
+    private var accentColor: Color { isSystem ? Palette.violetFill : Palette.greenFill }
 
     private var liveButtonTitle: String {
         if model.liveStarting {
@@ -457,15 +457,6 @@ struct DialoguePaneView: View {
         return "Nói vào mic"
     }
 
-    private var micBackground: LinearGradient {
-        if !model.canLive || model.liveStarting {
-            return LinearGradient(colors: [Color(hex: 0xC8D2CB), Color(hex: 0xC8D2CB)], startPoint: .top, endPoint: .bottom)
-        }
-        if isSystem {
-            return LinearGradient(colors: [Color(hex: 0x7C5AD6), Color(hex: 0x5F3DB8)], startPoint: .top, endPoint: .bottom)
-        }
-        return LinearGradient(colors: [Color(hex: 0x238A58), Color(hex: 0x1C7350)], startPoint: .top, endPoint: .bottom)
-    }
 }
 
 /// One sentence pair: translation on top (the output), the original sentence below. Both stream as they arrive.
@@ -605,7 +596,7 @@ struct LiveDraftRow: View {
                 Text("ĐANG NGHE…")
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
-                    .foregroundColor(Color(hex: 0xB23A2A))
+                    .foregroundColor(Palette.red)
                 if let code = model.livePartialLang, !model.livePartial.isEmpty {
                     Text(model.lang(code)?.native ?? code)
                         .font(uiFont(10, .semibold))
@@ -628,7 +619,7 @@ struct LiveDraftRow: View {
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundColor(Color(hex: 0x98651C))
+                .foregroundColor(Palette.amber)
             }
             if model.livePartial.isEmpty {
                 Text(model.inputSourceKind == "system"
@@ -655,7 +646,7 @@ struct LiveDraftRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .glassInset(radius: 16, tint: Palette.red.opacity(0.08), border: Color.white.opacity(0.6))
+        .glassInset(radius: 16, tint: Palette.red.opacity(0.08), border: Palette.insetBorder)
     }
 }
 
@@ -691,8 +682,8 @@ struct InputSourcePicker: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .glassInsetCapsule(
-                    tint: isMic ? Palette.green.opacity(0.20) : Color.white.opacity(0.16),
-                    border: isMic ? Palette.green.opacity(0.35) : Color.white.opacity(0.50)
+                    tint: isMic ? Palette.green.opacity(0.20) : Palette.insetFillStrong,
+                    border: isMic ? Palette.green.opacity(0.35) : Palette.insetBorder
                 )
             }
             .buttonStyle(PressableStyle())
@@ -719,8 +710,8 @@ struct InputSourcePicker: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .glassInsetCapsule(
-                    tint: isMic ? Color.white.opacity(0.16) : Palette.violet.opacity(0.20),
-                    border: isMic ? Color.white.opacity(0.50) : Palette.violet.opacity(0.35)
+                    tint: isMic ? Palette.insetFillStrong : Palette.violet.opacity(0.20),
+                    border: isMic ? Palette.insetBorder : Palette.violet.opacity(0.35)
                 )
             }
             .buttonStyle(PressableStyle())
@@ -813,7 +804,7 @@ struct PopoverRow: View {
                     .foregroundColor(enabled ? (selected ? Palette.violet : Palette.ink2) : Palette.ink4)
                     .frame(width: 26, height: 26)
                     .background(
-                        (enabled && selected ? Palette.violet.opacity(0.18) : Color.black.opacity(0.06)),
+                        (enabled && selected ? Palette.violet.opacity(0.18) : Palette.neutralFill),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                     )
                 VStack(alignment: .leading, spacing: 1) {
@@ -915,7 +906,7 @@ struct ExportPopover: View {
                         modePill("Sync SRT", selected: sync) { syncMode.value = true }
                     }
                     .padding(3)
-                    .background(Color.black.opacity(0.07))
+                    .background(Palette.neutralFill)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Text(sync
                         ? "Mỗi câu lồng tiếng đặt vào đúng mốc thời gian của câu gốc (đệm im lặng); SRT bản dịch dùng cùng mốc — khớp video / SRT gốc."
@@ -928,7 +919,7 @@ struct ExportPopover: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 6)
                 .padding(.bottom, 6)
-                Rectangle().fill(Color.white.opacity(0.5)).frame(height: 1).padding(.horizontal, 6).padding(.bottom, 4)
+                Rectangle().fill(Palette.divider).frame(height: 1).padding(.horizontal, 6).padding(.bottom, 4)
             }
 
             Text("XUẤT AUDIO")
@@ -989,7 +980,7 @@ struct ExportPopover: View {
                 .padding(.vertical, 5)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(selected ? Color.white.opacity(0.85) : Color.clear)
+                        .fill(selected ? Palette.selectedPill : Color.clear)
                 )
         }
         .buttonStyle(.plain)
@@ -1183,7 +1174,7 @@ struct SessionAudioPlayerView: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(.white)
                         .frame(width: 46, height: 46)
-                        .background(playing ? Color(hex: 0x174F39) : Palette.green)
+                        .background(playing ? Palette.greenFillDeep : Palette.greenFill)
                         .clipShape(Circle())
                         .shadow(color: Palette.green.opacity(0.35), radius: 6, x: 0, y: 4)
                 }
@@ -1193,7 +1184,7 @@ struct SessionAudioPlayerView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.black.opacity(0.10))
+                            Capsule().fill(Palette.neutralFillStrong)
                             Capsule()
                                 .fill(LinearGradient(colors: [Palette.green2, Palette.bamboo], startPoint: .leading, endPoint: .trailing))
                                 .frame(width: geo.size.width * CGFloat(progress))
@@ -1240,9 +1231,7 @@ struct SessionAudioPlayerView: View {
             }
         }
         .padding(12)
-        .background(LinearGradient(colors: [Color(hex: 0xF4FAF3), Color(hex: 0xEEF6EE)], startPoint: .top, endPoint: .bottom))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(hex: 0xCFE4D2), lineWidth: 1))
+        .glassInset(radius: 16, tint: Palette.green.opacity(0.08), border: Palette.insetBorder)
     }
 
     private var voiceName: String {

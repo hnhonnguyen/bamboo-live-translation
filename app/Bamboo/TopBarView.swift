@@ -18,6 +18,21 @@ struct TopBarView: View {
     }
 
     private var brand: some View {
+        Group {
+            if model.theme.isClear {
+                brandMark
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .liquidGlassCapsule(interactive: false)
+            } else {
+                brandMark
+            }
+        }
+        .padding(.leading, 64)
+        .frame(minWidth: 234, alignment: .leading)
+    }
+
+    private var brandMark: some View {
         HStack(spacing: 10) {
             LogoMark(size: 38)
             VStack(alignment: .leading, spacing: 2) {
@@ -30,8 +45,6 @@ struct TopBarView: View {
                     .foregroundColor(Palette.ink3)
             }
         }
-        .padding(.leading, 64)
-        .frame(minWidth: 234, alignment: .leading)
     }
 
     private var langSwitch: some View {
@@ -89,7 +102,7 @@ struct TopBarView: View {
                             .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink3)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
-                            .background(Color.black.opacity(0.07), in: Capsule())
+                            .background(Palette.neutralFill, in: Capsule())
                     }
                     .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink2)
                     .padding(.horizontal, 12)
