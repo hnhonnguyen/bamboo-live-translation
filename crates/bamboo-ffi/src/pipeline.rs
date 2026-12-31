@@ -3,7 +3,7 @@
 use crate::state::*;
 use bamboo_core::audio::{load_pcm16k, write_wav, TTS_RATE};
 use bamboo_core::langs::{lang as find_lang, viet_voice, TtsBackend};
-use bamboo_core::mt::{translate_long, MtEngine, MtParams};
+use bamboo_core::mt::{split_chunks, translate_long, MtEngine, MtParams};
 use bamboo_core::tts::{pick_say_voice, say_synthesize, TtsEvent};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -102,10 +102,17 @@ pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
     let mut slot = state.mt.lock().unwrap();
     let result: Result<String, String> = match ensure_mt_loaded(&mut slot, &model_path) {
         Ok(engine) => {
+            // Coalesce token deltas: append silently and emit a snapshot at most ~12 times/second
+            // (one event per token would re-render the whole UI at token rate).
+            let mut last_emit = std::time::Instant::now() - std::time::Duration::from_millis(120);
             let mut on_delta = |d: &str| {
-                state.modify_job(job_id, |j| {
+                state.mutate_job_silent(job_id, |j| {
                     j.mt.text.push_str(d);
                 });
+                if last_emit.elapsed() >= std::time::Duration::from_millis(80) {
+                    last_emit = std::time::Instant::now();
+                    state.emit_job(job_id);
+                }
             };
             translate_long(&engine, &text, tgt.en, params, &cancel, &mut on_delta).map_err(err_str)
         }
@@ -183,8 +190,62 @@ fn synthesize_blocking(state: &AppState, text: &str, tgt_lang: &str, voice: &str
     }
 }
 
+/// Split text into sentence-sized pieces for synthesis and SRT cues.
+pub fn split_sentences(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for para in text.split('\n') {
+        let para = para.trim();
+        if para.is_empty() {
+            continue;
+        }
+        let chars: Vec<char> = para.chars().collect();
+        let mut cur = String::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            cur.push(c);
+            i += 1;
+            let is_end = matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？' | '；' | ';');
+            if is_end {
+                // Absorb closing quotes/brackets and following spaces.
+                while i < chars.len() && matches!(chars[i], '"' | '\'' | '”' | '’' | ')' | ']' | '»' | ' ') {
+                    cur.push(chars[i]);
+                    i += 1;
+                }
+                let t = cur.trim().to_string();
+                if !t.is_empty() {
+                    out.push(t);
+                }
+                cur.clear();
+            }
+        }
+        let t = cur.trim().to_string();
+        if !t.is_empty() {
+            out.push(t);
+        }
+    }
+    let mut bounded: Vec<String> = Vec::new();
+    for s in out {
+        if s.chars().count() > 500 {
+            bounded.extend(split_chunks(&s, 500));
+        } else {
+            bounded.push(s);
+        }
+    }
+    bounded
+}
+
+/// 120 ms of silence at 24 kHz between sentences.
+const TTS_GAP_SAMPLES: usize = 2_880;
+
+fn ms_of_samples(n: usize) -> u64 {
+    (n as u64 * 1000) / TTS_RATE as u64
+}
+
 /// Synthesize `job.mt.text` with the target language's voice and store the WAV. Blocks the calling thread.
-/// `force_play` (step-3 input): synthesize even when TTS or auto-speak is disabled in settings.
+/// Text is spoken sentence by sentence so the output has timed cues (for SRT export); a live session
+/// appends every sentence to ONE stitched session WAV. `force_play` (step-3 input): synthesize even when
+/// TTS or auto-speak is disabled in settings.
 pub fn speak_job(state: &Arc<AppState>, job_id: &str, force_play: bool) {
     let Some(job) = state.job(job_id) else { return };
     let text = job.mt.text.trim().to_string();
@@ -198,17 +259,100 @@ pub fn speak_job(state: &Arc<AppState>, job_id: &str, force_play: bool) {
     state.modify_job(job_id, |j| {
         j.tts = TtsView::running();
         j.audio_path = None;
+        j.tts_cues.clear();
     });
     let tgt = job.tgt_lang.clone();
     let voice = if job.voice.is_empty() { settings.voice.clone() } else { job.voice.clone() };
-    let result = synthesize_blocking(state, &text, &tgt, &voice).and_then(|(pcm, engine, voice_name)| {
-        let wav = state.paths.audio_dir().join(format!("{job_id}.wav"));
-        write_wav(&wav, &pcm, TTS_RATE).map_err(err_str)?;
-        let duration_ms = (pcm.len() as u64 * 1000) / TTS_RATE as u64;
-        Ok((engine, voice_name, duration_ms, wav))
-    });
-    match result {
-        Ok((engine, voice_name, duration_ms, wav)) => {
+    let session_id = job.session_id.clone();
+
+    // 1) Synthesize sentence by sentence → one PCM buffer + cues relative to its start.
+    let mut combined: Vec<f32> = Vec::new();
+    let mut cues: Vec<Cue> = Vec::new();
+    let mut engine: &'static str = "viettiny";
+    let mut voice_name = String::new();
+    for sentence in split_sentences(&text) {
+        let (pcm, eng, vn) = match synthesize_blocking(state, &sentence, &tgt, &voice) {
+            Ok(v) => v,
+            Err(e) => {
+                state.modify_job(job_id, |j| {
+                    j.tts = TtsView::error(e);
+                    j.audio_path = None;
+                    j.tts_cues.clear();
+                });
+                return;
+            }
+        };
+        if combined.is_empty() {
+            engine = eng;
+            voice_name = vn;
+        } else {
+            combined.extend(std::iter::repeat(0.0f32).take(TTS_GAP_SAMPLES));
+        }
+        let start_ms = ms_of_samples(combined.len());
+        combined.extend_from_slice(&pcm);
+        let end_ms = ms_of_samples(combined.len()).max(start_ms + 1);
+        cues.push(Cue { start_ms, end_ms, text: sentence });
+    }
+    if combined.is_empty() {
+        state.modify_job(job_id, |j| {
+            j.tts = TtsView::error("TTS không tạo ra âm thanh (văn bản có thể không đọc được)");
+            j.audio_path = None;
+            j.tts_cues.clear();
+        });
+        return;
+    }
+    let duration_ms = ms_of_samples(combined.len());
+
+    // 2a) Live session → append to the single stitched session WAV (one audio file per session).
+    if let Some(sid) = session_id {
+        let wav_path = state.paths.audio_dir().join(format!("session-{sid}-tts.wav"));
+        let (offset_ms, total_ms, write_res) = {
+            let mut guard = state.session_pcm.lock().unwrap();
+            let buf = guard.entry(sid.clone()).or_default();
+            if !buf.is_empty() {
+                buf.extend(std::iter::repeat(0.0f32).take(TTS_GAP_SAMPLES));
+            }
+            let offset_ms = ms_of_samples(buf.len());
+            buf.extend_from_slice(&combined);
+            let total_ms = ms_of_samples(buf.len());
+            let write_res = write_wav(&wav_path, buf.as_slice(), TTS_RATE);
+            (offset_ms, total_ms, write_res)
+        };
+        match write_res {
+            Ok(()) => {
+                let job_cues: Vec<Cue> = cues
+                    .into_iter()
+                    .map(|c| Cue { start_ms: c.start_ms + offset_ms, end_ms: c.end_ms + offset_ms, text: c.text })
+                    .collect();
+                state.modify_job(job_id, |j| {
+                    j.tts = TtsView {
+                        status: StepStatus::Done,
+                        engine: Some(engine.to_string()),
+                        voice: Some(voice_name),
+                        duration_ms,
+                        error: None,
+                    };
+                    j.audio_path = None;
+                    j.tts_cues = job_cues;
+                    j.session_audio_path = Some(wav_path.display().to_string());
+                    j.session_audio_ms = Some(total_ms);
+                });
+            }
+            Err(e) => {
+                state.modify_job(job_id, |j| {
+                    j.tts = TtsView::error(err_str(e));
+                    j.audio_path = None;
+                    j.tts_cues.clear();
+                });
+            }
+        }
+        return;
+    }
+
+    // 2b) Standalone job (file / typed text) → its own WAV.
+    let wav = state.paths.audio_dir().join(format!("{job_id}.wav"));
+    match write_wav(&wav, &combined, TTS_RATE) {
+        Ok(()) => {
             state.modify_job(job_id, |j| {
                 j.tts = TtsView {
                     status: StepStatus::Done,
@@ -218,12 +362,14 @@ pub fn speak_job(state: &Arc<AppState>, job_id: &str, force_play: bool) {
                     error: None,
                 };
                 j.audio_path = Some(wav.display().to_string());
+                j.tts_cues = cues;
             });
         }
         Err(e) => {
             state.modify_job(job_id, |j| {
-                j.tts = TtsView::error(e);
+                j.tts = TtsView::error(err_str(e));
                 j.audio_path = None;
+                j.tts_cues.clear();
             });
         }
     }
@@ -248,6 +394,12 @@ fn make_job(state: &AppState, settings: &Settings, input_step: u8, source: &str,
         tts: TtsView::skipped(),
         live: false,
         audio_path: None,
+        session_id: None,
+        source_cues: Vec::new(),
+        tts_cues: Vec::new(),
+        original_audio_path: None,
+        session_audio_path: None,
+        session_audio_ms: None,
     }
 }
 
@@ -270,6 +422,8 @@ pub fn transcribe_file(state: &Arc<AppState>, path: String) -> Result<String, St
     job.asr = StepView::running();
     job.mt = StepView::pending();
     job.tts = TtsView::pending();
+    // The original audio is the file the user picked.
+    job.original_audio_path = Some(p.display().to_string());
     let id = job.id.clone();
     state.insert_job(job);
 
@@ -299,7 +453,16 @@ pub fn transcribe_file(state: &Arc<AppState>, path: String) -> Result<String, St
             });
         });
         match blocks {
-            Ok(_) => {
+            Ok(blocks) => {
+                // ASR blocks carry their time ranges → source-language SRT cues.
+                let cues: Vec<Cue> = blocks
+                    .iter()
+                    .map(|b| {
+                        let s = b.start.max(0.0) as f64;
+                        let e = (b.end.max(b.start) as f64).max(s + 0.4);
+                        Cue { start_ms: (s * 1000.0).round() as u64, end_ms: (e * 1000.0).round() as u64, text: b.text.clone() }
+                    })
+                    .collect();
                 let empty = state2.job(&id2).map(|j| j.asr.text.trim().is_empty()).unwrap_or(true);
                 if empty {
                     state2.modify_job(&id2, |j| {
@@ -314,6 +477,7 @@ pub fn transcribe_file(state: &Arc<AppState>, path: String) -> Result<String, St
                     j.asr.status = StepStatus::Done;
                     j.asr.error = None;
                     j.mt = StepView::pending();
+                    j.source_cues = cues;
                 });
                 translate_job(&state2, &id2);
             }
@@ -370,12 +534,16 @@ pub fn run_text_target(state: &Arc<AppState>, text: String) -> Result<String, St
 }
 
 /// Called by the live capture thread whenever TinyASR commits a final sentence.
-pub fn on_live_commit(state: &Arc<AppState>, text: String, src_lang: &str, tgt_lang: &str, voice: &str) {
+pub fn on_live_commit(state: &Arc<AppState>, text: String, start_ms: u64, end_ms: u64, src_lang: &str, tgt_lang: &str, voice: &str) {
     let text = text.trim().to_string();
     if text.is_empty() {
         return;
     }
     let (source_kind, source_label) = state.live_source.lock().unwrap().clone();
+    let session_id = state.live_session_id.lock().unwrap().clone();
+    let original_audio_path = session_id
+        .as_ref()
+        .map(|sid| state.paths.audio_dir().join(format!("session-{sid}-src.wav")).display().to_string());
     let job = Job {
         id: state.next_id(),
         created_at: now_ms(),
@@ -385,11 +553,18 @@ pub fn on_live_commit(state: &Arc<AppState>, text: String, src_lang: &str, tgt_l
         src_lang: src_lang.to_string(),
         tgt_lang: tgt_lang.to_string(),
         voice: voice.to_string(),
-        asr: StepView::done(text),
+        asr: StepView::done(text.clone()),
         mt: StepView::pending(),
         tts: TtsView::pending(),
         live: true,
         audio_path: None,
+        session_id,
+        // Word times from TinyASR (seconds since session start) → source-language SRT cue.
+        source_cues: vec![Cue { start_ms, end_ms: end_ms.max(start_ms + 1), text }],
+        tts_cues: Vec::new(),
+        original_audio_path,
+        session_audio_path: None,
+        session_audio_ms: None,
     };
     let id = job.id.clone();
     state.insert_job(job);

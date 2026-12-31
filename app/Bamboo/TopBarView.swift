@@ -78,6 +78,32 @@ struct TopBarView: View {
     private var actions: some View {
         HStack(spacing: 8) {
             Button {
+                model.toggleHistory()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Text("Lịch sử").font(uiFont(13, .semibold))
+                    Text("\(model.historyEntries.count)")
+                        .font(uiFont(11, .semibold))
+                        .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink3)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Color(hex: 0x1B2A22, opacity: 0.06))
+                        .clipShape(Capsule())
+                }
+                .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink2)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(model.showHistory ? Palette.greenSoft : Color.white.opacity(0.72))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(model.showHistory ? Palette.greenBorder : Palette.line, lineWidth: 1))
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(PressableStyle())
+            .help("Hiện / ẩn lịch sử (⌘⇧H)")
+
+            Button {
                 model.toggleDrawer(.models)
             } label: {
                 HStack(spacing: 7) {

@@ -110,17 +110,21 @@ final class AudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     private var timer: Timer?
 
-    func play(url: URL, jobId: String) {
+    /// Plays `url`; `startMs` lets a growing session file resume at the newly appended sentence.
+    func play(url: URL, jobId: String, startMs: Double = 0) {
         stop()
         do {
             let p = try AVAudioPlayer(contentsOf: url)
             p.delegate = self
             p.prepareToPlay()
+            let total = p.duration * 1000
+            let start = min(max(0, startMs), max(0, total - 50))
+            p.currentTime = start / 1000
             player = p
             lastError = nil
             playingJobId = jobId
-            durationMs = p.duration * 1000
-            positionMs = 0
+            durationMs = total
+            positionMs = start
             p.play()
             let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
                 guard let self, let p = self.player else { return }

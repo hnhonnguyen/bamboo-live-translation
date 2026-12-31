@@ -19,6 +19,8 @@ pub enum LiveMsg {
 struct LiveState {
     active: bool,
     error: Option<String>,
+    /// Id of the listening session (all sentences committed while active share it).
+    session_id: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -53,22 +55,27 @@ pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), Strin
         }
         let (tx, rx) = mpsc::sync_channel::<LiveMsg>(1024);
         *state.live_tx.lock().unwrap() = Some(tx);
-        state.sink.emit("live-state", &LiveState { active: true, error: None });
+        // One listening session per start/stop cycle; sentences committed while it runs share the id.
+        let session_id = state.next_id();
+        *state.live_session_id.lock().unwrap() = Some(session_id.clone());
+        state.sink.emit("live-state", &LiveState { active: true, error: None, session_id: Some(session_id.clone()) });
         let state2 = state.clone();
         let src_code = src.code.to_string();
         let tgt_code = settings.target_lang.clone();
         let voice = settings.voice.clone();
         let beam = settings.live_beam as usize;
         let pack = pack.to_string();
+        let thread_sid = session_id.clone();
         std::thread::Builder::new()
             .name("bamboo-live".into())
             .spawn(move || {
-                let result = run_session(&state2, &pack, &src_code, &tgt_code, &voice, beam, rx);
+                let result = run_session(&state2, &thread_sid, &pack, &src_code, &tgt_code, &voice, beam, rx);
                 *state2.live_tx.lock().unwrap() = None;
+                *state2.live_session_id.lock().unwrap() = None;
                 state2.sink.emit("live-update", &LiveUpdate { partial: String::new() });
                 match result {
-                    Ok(()) => state2.sink.emit("live-state", &LiveState { active: false, error: None }),
-                    Err(e) => state2.sink.emit("live-state", &LiveState { active: false, error: Some(e) }),
+                    Ok(()) => state2.sink.emit("live-state", &LiveState { active: false, error: None, session_id: Some(session_id) }),
+                    Err(e) => state2.sink.emit("live-state", &LiveState { active: false, error: Some(e), session_id: Some(session_id) }),
                 }
                 state2.live_active.store(false, Ordering::SeqCst);
             })
@@ -78,6 +85,7 @@ pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), Strin
     if res.is_err() {
         state.live_active.store(false, Ordering::SeqCst);
         *state.live_tx.lock().unwrap() = None;
+        *state.live_session_id.lock().unwrap() = None;
     }
     res
 }
@@ -107,6 +115,7 @@ pub fn stop(state: &AppState) {
 
 fn run_session(
     state: &Arc<AppState>,
+    session_id: &str,
     pack: &str,
     src_code: &str,
     tgt_code: &str,
@@ -116,11 +125,26 @@ fn run_session(
 ) -> Result<(), String> {
     let models = state.asr.load_pack(pack).map_err(|e| format!("{e:#}"))?;
     let mut session = new_live_session(&models, src_code, beam).map_err(|e| format!("{e:#}"))?;
+
+    // Record the original (source) audio of the session so it can be exported later:
+    // audio/session-<id>-src.wav, 16 kHz mono 16-bit — the same audio TinyASR hears.
+    let src_path = state.paths.audio_dir().join(format!("session-{session_id}-src.wav"));
+    let mut writer = hound::WavWriter::create(
+        &src_path,
+        hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int },
+    )
+    .ok();
+
     let mut partial = String::new();
     let mut last_emitted = String::new();
     loop {
         match rx.recv() {
             Ok(LiveMsg::Audio(pcm)) => {
+                if let Some(w) = writer.as_mut() {
+                    for &x in &pcm {
+                        let _ = w.write_sample((x.clamp(-1.0, 1.0) * 32767.0) as i16);
+                    }
+                }
                 for ev in session.push(&pcm) {
                     handle_event(state, ev, &mut partial, &mut last_emitted, src_code, tgt_code, voice);
                 }
@@ -131,6 +155,9 @@ fn run_session(
     }
     for ev in session.finish() {
         handle_event(state, ev, &mut partial, &mut last_emitted, src_code, tgt_code, voice);
+    }
+    if let Some(w) = writer.take() {
+        let _ = w.finalize();
     }
     Ok(())
 }
@@ -148,7 +175,13 @@ fn handle_event(
         Event::Commit(words) => {
             let text = words_to_text(&words);
             if !text.trim().is_empty() {
-                pipeline::on_live_commit(state, text, src_code, tgt_code, voice);
+                // Word times are seconds from the start of the session audio → source SRT timestamps.
+                let start_ms = words.first().map(|w| (w.start.max(0.0) as f64 * 1000.0) as u64).unwrap_or(0);
+                let mut end_ms = words.last().map(|w| (w.end.max(0.0) as f64 * 1000.0) as u64).unwrap_or(start_ms);
+                if end_ms <= start_ms {
+                    end_ms = start_ms + 500;
+                }
+                pipeline::on_live_commit(state, text, start_ms, end_ms, src_code, tgt_code, voice);
             }
             partial.clear();
             if !last_emitted.is_empty() {

@@ -57,6 +57,11 @@ struct BambooApp: App {
                 .keyboardShortcut("o", modifiers: .command)
                 .disabled(model.liveActive)
 
+                Button(model.showHistory ? "Ẩn lịch sử" : "Hiện lịch sử") {
+                    model.toggleHistory()
+                }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+
                 Divider()
 
                 Button("Quản lý model…") {
@@ -83,7 +88,10 @@ struct RootView: View {
                     TopBarView()
                     HStack(alignment: .top, spacing: 16) {
                         StageBoardView()
-                        HistoryPanelView()
+                        if model.showHistory {
+                            HistoryPanelView()
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
                     }
                     .padding(.horizontal, 22)
                     .padding(.top, 2)

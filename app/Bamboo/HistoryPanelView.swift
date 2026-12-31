@@ -5,6 +5,9 @@ struct HistoryPanelView: View {
     @StateObject private var confirmClear = StateBox(false)
 
     var body: some View {
+        let entries = model.historyEntries
+        let draftOnly = model.liveActive && !model.currentLiveSessionHasJobs
+
         VStack(spacing: 0) {
             // Header
             HStack(spacing: 8) {
@@ -15,7 +18,7 @@ struct HistoryPanelView: View {
                     Text("Lịch sử")
                         .font(uiFont(14, .semibold))
                         .foregroundColor(Palette.ink)
-                    Text("\(model.jobs.count)")
+                    Text("\(entries.count)")
                         .font(uiFont(11.5, .semibold))
                         .foregroundColor(Palette.ink3)
                         .padding(.horizontal, 8)
@@ -24,7 +27,7 @@ struct HistoryPanelView: View {
                         .clipShape(Capsule())
                 }
                 Spacer()
-                if !model.jobs.isEmpty {
+                if !entries.isEmpty {
                     if confirmClear.value {
                         Button("Xác nhận xoá?") {
                             confirmClear.value = false
@@ -53,17 +56,24 @@ struct HistoryPanelView: View {
 
             ScrollView {
                 LazyVStack(spacing: 3) {
-                    if model.liveActive {
+                    if draftOnly {
                         LiveHistoryRow(partial: model.livePartial)
                     }
-                    if model.jobs.isEmpty && !model.liveActive {
+                    if entries.isEmpty && !draftOnly {
                         emptyState
                     }
-                    ForEach(model.jobs) { job in
-                        HistoryRowView(job: job, selected: job.id == model.activeId)
-                            .onTapGesture {
-                                model.pinnedId = job.id
+                    ForEach(entries) { entry in
+                        Group {
+                            switch entry {
+                            case .session(let group):
+                                SessionHistoryCard(group: group, selected: entry.id == model.activeEntryId)
+                            case .job(let job):
+                                HistoryRowView(job: job, selected: entry.id == model.activeEntryId)
                             }
+                        }
+                        .onTapGesture {
+                            model.pinnedId = entry.id
+                        }
                     }
                 }
                 .padding(8)
@@ -189,6 +199,142 @@ struct LiveHistoryRow: View {
     }
 }
 
+/// One live listening session in the history: its full transcript with one sentence per line.
+struct SessionHistoryCard: View {
+    @EnvironmentObject var model: AppModel
+    let group: SessionGroup
+    let selected: Bool
+    @StateObject private var hovering = StateBox(false)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: iconName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(iconColor)
+                    .frame(width: 26, height: 26)
+                    .background(iconBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(group.sourceLabel)
+                            .font(uiFont(12.5, .semibold))
+                            .foregroundColor(Palette.ink)
+                            .lineLimit(1)
+                        if group.active {
+                            HStack(spacing: 4) {
+                                Circle().fill(Palette.redBright).frame(width: 5, height: 5)
+                                Text("trực tiếp")
+                                    .font(uiFont(10.5, .semibold))
+                                    .foregroundColor(Palette.red)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Palette.redSoft)
+                            .clipShape(Capsule())
+                        }
+                    }
+                    Text("\(group.srcLang) → \(group.tgtLang) · \(formatTimeOfDay(group.startedAt)) · \(group.count) câu")
+                        .font(uiFont(10.5, .medium))
+                        .foregroundColor(Palette.ink3)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                if hovering.value && !group.active {
+                    Button {
+                        model.deleteSession(group.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(Palette.red)
+                            .frame(width: 24, height: 24)
+                            .background(Palette.redSoft)
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Xoá cả phiên này")
+                }
+            }
+
+            // Full transcript of the session — one sentence per line.
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(group.jobs) { job in
+                    Text(job.asr.text)
+                        .font(serifFont(13.5))
+                        .lineSpacing(2.5)
+                        .foregroundColor(selected ? Palette.ink : Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                if group.active {
+                    HStack(alignment: .top, spacing: 6) {
+                        PulsingDot()
+                            .scaleEffect(0.7)
+                            .frame(width: 10, height: 14)
+                        Text(model.livePartial.isEmpty ? "Đang nghe…" : model.livePartial)
+                            .font(model.livePartial.isEmpty ? uiFont(12.5) : serifFont(13.5))
+                            .italic(!model.livePartial.isEmpty)
+                            .lineSpacing(2.5)
+                            .foregroundColor(model.livePartial.isEmpty ? Palette.ink3 : Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 2)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? Color.white : (group.active ? Color(hex: 0xFFF9F7) : (hovering.value ? Color.white.opacity(0.85) : Color.clear)))
+        )
+        .overlay(alignment: .leading) {
+            if selected {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Palette.green2)
+                    .frame(width: 3, height: 30)
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(selected ? Palette.line2 : (group.active ? Color(hex: 0xF3D6CE) : Color.clear), lineWidth: 1)
+        )
+        .shadow(color: selected ? Color(hex: 0x1B2A22, opacity: 0.10) : .clear, radius: 5, x: 0, y: 2)
+        .contentShape(Rectangle())
+        .onHover { hovering.value = $0 }
+    }
+
+    private var iconName: String {
+        switch group.source {
+        case "mic": return "mic.fill"
+        case "system": return "display"
+        default: return "clock"
+        }
+    }
+
+    private var iconColor: Color {
+        switch group.source {
+        case "mic": return Palette.greenDeep
+        case "system": return Palette.violet
+        default: return Palette.ink2
+        }
+    }
+
+    private var iconBg: Color {
+        switch group.source {
+        case "mic": return Palette.greenSoft
+        case "system": return Palette.violetSoft
+        default: return Color(hex: 0x1B2A22, opacity: 0.06)
+        }
+    }
+}
+
 struct HistoryRowView: View {
     @EnvironmentObject var model: AppModel
     let job: Job
@@ -238,9 +384,9 @@ struct HistoryRowView: View {
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(hovering.value ? Palette.red : Palette.ink3)
+                        .foregroundColor(Palette.red)
                         .frame(width: 24, height: 24)
-                        .background(Color(hex: 0xFBE9E4))
+                        .background(Palette.redSoft)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)

@@ -105,6 +105,10 @@ final class RustCore {
         try callEmpty { bamboo_delete_job($0, id) }
     }
 
+    func deleteSession(_ id: String) throws {
+        try callEmpty { bamboo_delete_session($0, id) }
+    }
+
     func clearHistory() throws {
         try callEmpty { bamboo_clear_history($0) }
     }

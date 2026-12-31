@@ -144,6 +144,14 @@ impl TtsView {
     }
 }
 
+/// Timed text cue (used for SRT export).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Cue {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub text: String,
+}
+
 /// One item of the pipeline: three outputs, filled from whichever step the user fed.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Job {
@@ -167,6 +175,24 @@ pub struct Job {
     /// Path of the synthesized WAV file once the TTS step is done.
     #[serde(default)]
     pub audio_path: Option<String>,
+    /// Live listening session this sentence belongs to (None for file / typed-text jobs).
+    #[serde(default)]
+    pub session_id: Option<String>,
+    /// Source-language cues with timestamps: file → ASR blocks; live → one cue per sentence (session timeline).
+    #[serde(default)]
+    pub source_cues: Vec<Cue>,
+    /// Translated cues aligned with the TTS audio of this job (standalone) or of its session (live jobs).
+    #[serde(default)]
+    pub tts_cues: Vec<Cue>,
+    /// Original audio: the input file path for file jobs; the 16 kHz session recording for live jobs.
+    #[serde(default)]
+    pub original_audio_path: Option<String>,
+    /// Live sessions produce ONE stitched TTS file shared by all their sentences (same path on every job).
+    #[serde(default)]
+    pub session_audio_path: Option<String>,
+    /// Total duration (ms) of the session TTS file at the time of the job's last update.
+    #[serde(default)]
+    pub session_audio_ms: Option<u64>,
 }
 
 pub fn now_ms() -> u64 {
@@ -193,6 +219,10 @@ pub struct AppState {
     pub live_tx: Mutex<Option<SyncSender<LiveMsg>>>,
     /// (kind, label) of the audio source feeding the current live session ("mic" | "system").
     pub live_source: Mutex<(String, String)>,
+    /// Id of the live listening session currently running (if any).
+    pub live_session_id: Mutex<Option<String>>,
+    /// In-memory 24 kHz TTS samples of each live session while its single WAV keeps growing.
+    pub session_pcm: Mutex<HashMap<String, Vec<f32>>>,
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub counter: AtomicU64,
     pub say_voices: Mutex<Vec<SayVoiceInfo>>,
@@ -243,6 +273,8 @@ impl AppState {
             live_active: AtomicBool::new(false),
             live_tx: Mutex::new(None),
             live_source: Mutex::new(("mic".to_string(), "Mic trực tiếp".to_string())),
+            live_session_id: Mutex::new(None),
+            session_pcm: Mutex::new(HashMap::new()),
             downloads: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(1),
             say_voices: Mutex::new(Vec::new()),
@@ -302,6 +334,40 @@ impl AppState {
         Some(updated)
     }
 
+    /// Remove every sentence job that belongs to a live listening session.
+    pub fn remove_session(&self, session_id: &str) {
+        let ids: Vec<String> = {
+            let jobs = self.jobs.lock().unwrap();
+            jobs.values()
+                .filter(|j| j.session_id.as_deref() == Some(session_id))
+                .map(|j| j.id.clone())
+                .collect()
+        };
+        for id in ids {
+            self.remove_job(&id);
+        }
+        self.session_pcm.lock().unwrap().remove(session_id);
+        let dir = self.paths.audio_dir();
+        let _ = std::fs::remove_file(dir.join(format!("session-{session_id}-src.wav")));
+        let _ = std::fs::remove_file(dir.join(format!("session-{session_id}-tts.wav")));
+        self.persist_history();
+    }
+
+    /// Mutate a job without emitting `job-update` (for high-frequency token streaming; the caller emits a
+    /// coalesced snapshot every few dozen milliseconds instead of one event per token).
+    pub fn mutate_job_silent<F: FnOnce(&mut Job)>(&self, id: &str, f: F) {
+        if let Some(job) = self.jobs.lock().unwrap().get_mut(id) {
+            f(job);
+        }
+    }
+
+    /// Emit the current snapshot of a job.
+    pub fn emit_job(&self, id: &str) {
+        if let Some(job) = self.job(id) {
+            self.sink.emit("job-update", &job);
+        }
+    }
+
     pub fn remove_job(&self, id: &str) {
         self.jobs.lock().unwrap().remove(id);
         self.order.lock().unwrap().retain(|x| x != id);
@@ -314,6 +380,7 @@ impl AppState {
     pub fn clear_history(&self) {
         self.jobs.lock().unwrap().clear();
         self.order.lock().unwrap().clear();
+        self.session_pcm.lock().unwrap().clear();
         let _ = std::fs::remove_dir_all(self.paths.audio_dir());
         let _ = std::fs::create_dir_all(self.paths.audio_dir());
         self.sink.emit("history-cleared", &serde_json::json!({}));

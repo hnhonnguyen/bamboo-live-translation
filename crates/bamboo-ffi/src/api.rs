@@ -224,6 +224,15 @@ pub extern "C" fn bamboo_delete_job(b: *mut Bamboo, id: *const c_char) -> *mut c
 }
 
 #[no_mangle]
+pub extern "C" fn bamboo_delete_session(b: *mut Bamboo, session_id: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let Some(st) = (unsafe { state(b) }) else { return err_json("handle rỗng") };
+        st.remove_session(&cstr_to_string(session_id));
+        ok_json(serde_json::json!({}))
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn bamboo_clear_history(b: *mut Bamboo) -> *mut c_char {
     guarded(|| {
         let Some(st) = (unsafe { state(b) }) else { return err_json("handle rỗng") };

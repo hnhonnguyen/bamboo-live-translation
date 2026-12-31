@@ -34,6 +34,18 @@ struct TtsView: Codable, Equatable {
     var isRunning: Bool { status == .running || status == .pending }
 }
 
+/// Timed text cue (SRT export).
+struct Cue: Codable, Hashable {
+    var start_ms: Int
+    var end_ms: Int
+    var text: String
+}
+
+/// What can be exported for a history entry (audio gốc / audio lồng tiếng / SRT).
+enum ExportKind {
+    case sourceAudio, translatedAudio, sourceSrt, translatedSrt
+}
+
 struct Job: Codable, Identifiable, Equatable {
     var id: String
     var created_at: UInt64
@@ -48,6 +60,18 @@ struct Job: Codable, Identifiable, Equatable {
     var tts: TtsView
     var live: Bool
     var audio_path: String?
+    /// Live listening session this sentence belongs to (nil for file / typed-text jobs).
+    var session_id: String?
+    /// Source-language cues with timestamps (file → ASR blocks, live → one cue per sentence).
+    var source_cues: [Cue]?
+    /// Translated cues aligned with the TTS audio (of this job, or of its live session's single WAV).
+    var tts_cues: [Cue]?
+    /// Original audio: the input file (file jobs) or the 16 kHz session recording (live jobs).
+    var original_audio_path: String?
+    /// Live session's single stitched TTS file (same path on every sentence of the session).
+    var session_audio_path: String?
+    /// Total duration of that session TTS file at this job's last update.
+    var session_audio_ms: UInt64?
 }
 
 struct Lang: Codable, Identifiable, Hashable {
@@ -156,6 +180,7 @@ struct Bootstrap: Codable {
 struct LiveStateEvent: Codable {
     var active: Bool
     var error: String?
+    var session_id: String?
 }
 
 struct LiveUpdateEvent: Codable {
@@ -195,5 +220,93 @@ enum RustError: LocalizedError {
         switch self {
         case .message(let m): return m
         }
+    }
+}
+
+/// All sentences committed during one live listening session (start → stop), in chronological order.
+struct SessionGroup: Identifiable, Equatable {
+    let id: String
+    let startedAt: UInt64
+    let source: String
+    let sourceLabel: String
+    let srcLang: String
+    let tgtLang: String
+    let voice: String
+    /// Oldest sentence first.
+    let jobs: [Job]
+    /// True while this session is the live one still listening.
+    let active: Bool
+
+    var count: Int { jobs.count }
+
+    /// Original audio of the whole session (16 kHz WAV recorded while listening).
+    var sourceAudioPath: String? { jobs.compactMap { $0.original_audio_path }.last }
+    /// ONE translated audio file for the whole session (sentences stitched together).
+    var ttsAudioPath: String? { jobs.compactMap { $0.session_audio_path }.last }
+    var ttsAudioMs: Double { Double(jobs.compactMap { $0.session_audio_ms }.max() ?? 0) }
+    /// Source-language cues on the original timeline (sorted).
+    var sourceCues: [Cue] { jobs.flatMap { $0.source_cues ?? [] }.sorted { $0.start_ms < $1.start_ms } }
+    /// Translated cues on the session TTS timeline (sorted).
+    var ttsCues: [Cue] { jobs.flatMap { $0.tts_cues ?? [] }.sorted { $0.start_ms < $1.start_ms } }
+}
+
+/// One row in the history panel: a whole live session, or a standalone job (file / typed text).
+enum HistoryEntry: Identifiable, Equatable {
+    case job(Job)
+    case session(SessionGroup)
+
+    var id: String {
+        switch self {
+        case .job(let j): return j.id
+        case .session(let s): return "session:\(s.id)"
+        }
+    }
+
+    var job: Job? {
+        if case .job(let j) = self { return j }
+        return nil
+    }
+
+    var session: SessionGroup? {
+        if case .session(let s) = self { return s }
+        return nil
+    }
+
+    /// Original audio: input file (file job) or the session's 16 kHz recording.
+    var sourceAudioPath: String? {
+        if let job { return job.original_audio_path }
+        return session?.sourceAudioPath
+    }
+
+    /// Translated audio: the job's WAV, or the live session's single stitched WAV.
+    var ttsAudioPath: String? {
+        if let job { return job.audio_path }
+        return session?.ttsAudioPath
+    }
+
+    var ttsAudioMs: Double {
+        if let job { return Double(job.tts.duration_ms) }
+        return session?.ttsAudioMs ?? 0
+    }
+
+    var sourceCues: [Cue] {
+        if let job { return job.source_cues ?? [] }
+        return session?.sourceCues ?? []
+    }
+
+    var ttsCues: [Cue] {
+        if let job { return job.tts_cues ?? [] }
+        return session?.ttsCues ?? []
+    }
+
+    var createdMs: UInt64 {
+        job?.created_at ?? session?.startedAt ?? 0
+    }
+
+    /// The original recording of a live session is still being written while the session is active.
+    var canExportSourceAudio: Bool {
+        guard sourceAudioPath != nil else { return false }
+        if let session, session.active { return false }
+        return true
     }
 }

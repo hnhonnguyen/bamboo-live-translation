@@ -4,6 +4,12 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Live input level, published separately so the ~15 Hz meter updates only re-render the meter itself
+/// (and not the entire board / history tree).
+final class LiveMeter: ObservableObject {
+    @Published var level: Float = 0
+}
+
 /// Where step 1 listens from: the microphone or audio played by the computer.
 enum LiveInputSource: Equatable {
     case mic
@@ -19,6 +25,7 @@ final class AppModel: ObservableObject {
     let mic = MicCapture()
     let systemCapture = SystemAudioCapture()
     let player = AudioPlayer()
+    let meter = LiveMeter()
 
     // Static registry (from bootstrap)
     @Published var langs: [Lang] = []
@@ -37,13 +44,16 @@ final class AppModel: ObservableObject {
     @Published var pinnedId: String?
     @Published var liveActive = false
     @Published var liveStarting = false
+    /// Id of the listening session currently running (all its sentences share this session id).
+    @Published var liveSessionId: String?
     @Published var livePartial = ""
-    @Published var liveLevel: Float = 0
     /// Selected step-1 capture source (microphone by default).
     @Published var inputSource: LiveInputSource = .mic
     /// Shown in the live panel when system capture started but no sound was received (e.g. TCC denied).
     @Published var systemAudioHint: String?
 
+    /// History pane is hidden by default; the top-bar "Lịch sử" button toggles it.
+    @Published var showHistory = false
     @Published var drawer: Drawer?
     @Published var specs: [DownloadSpec] = []
     @Published var downloads: [String: DownloadProgress] = [:]
@@ -57,6 +67,10 @@ final class AppModel: ObservableObject {
     private var bootstrapped = false
     private var systemAudioHeard = false
     private let decoder = JSONDecoder()
+    // Level meter throttling (touched from the audio threads under `levelLock`; `smoothedLevel` only on main).
+    private let levelLock = NSLock()
+    private var lastLevelAt: CFTimeInterval = 0
+    private var smoothedLevel: Float = 0
 
     private static let audioExtensions: Set<String> = [
         "wav", "mp3", "m4a", "aac", "flac", "ogg", "oga", "aiff", "aif", "caf", "mp4", "mov", "opus", "webm",
@@ -72,40 +86,98 @@ final class AppModel: ObservableObject {
             self?.core.livePush(buffer)
         }
         mic.onLevel = { [weak self] rms in
-            let level = min(1.0, rms * 4.2)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.liveLevel = self.liveLevel * 0.55 + level * 0.45
-            }
+            self?.pushLevel(rms, fromSystem: false)
         }
         systemCapture.onChunk = { [weak self] buffer in
             self?.core.livePush(buffer)
         }
         systemCapture.onLevel = { [weak self] rms in
-            let level = min(1.0, rms * 4.2)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.liveLevel = self.liveLevel * 0.55 + level * 0.45
-                if self.liveActive, self.inputSourceKind == "system", rms > 0.0006 {
-                    self.systemAudioHeard = true
-                    if self.systemAudioHint != nil {
-                        self.systemAudioHint = nil
-                    }
+            self?.pushLevel(rms, fromSystem: true)
+        }
+    }
+
+    /// Called on the capture IO thread. Throttles to ~15 Hz and publishes through `meter` only, so the
+    /// rest of the UI does not re-render with every audio buffer (~90 Hz for the system tap).
+    private func pushLevel(_ rms: Float, fromSystem: Bool) {
+        let now = CACurrentMediaTime()
+        levelLock.lock()
+        let emit = now - lastLevelAt >= 0.066
+        if emit { lastLevelAt = now }
+        levelLock.unlock()
+        guard emit else { return }
+        let raw = min(1.0, rms * 4.2)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.smoothedLevel = self.smoothedLevel * 0.55 + raw * 0.45
+            self.meter.level = self.smoothedLevel
+            if fromSystem, self.liveActive, self.inputSourceKind == "system", rms > 0.0006 {
+                self.systemAudioHeard = true
+                if self.systemAudioHint != nil {
+                    self.systemAudioHint = nil
                 }
             }
         }
     }
 
-    // MARK: - Derived state
-
-    var activeJob: Job? {
-        if let pinnedId, let job = jobs.first(where: { $0.id == pinnedId }) {
-            return job
-        }
-        return jobs.first
+    private func resetLevel() {
+        smoothedLevel = 0
+        meter.level = 0
     }
 
-    var activeId: String? { activeJob?.id }
+    // MARK: - Derived state
+
+    /// History entries, newest first: sentences committed by one live session are grouped into a single
+    /// `.session` entry (shown with line breaks), while file / typed-text jobs stay individual `.job` entries.
+    var historyEntries: [HistoryEntry] {
+        var bySession: [String: [Job]] = [:]
+        for job in jobs {
+            if let sid = job.session_id {
+                bySession[sid, default: []].append(job) // newest first
+            }
+        }
+        var seen = Set<String>()
+        var out: [HistoryEntry] = []
+        out.reserveCapacity(jobs.count)
+        for job in jobs {
+            if let sid = job.session_id {
+                if seen.contains(sid) { continue }
+                seen.insert(sid)
+                let chronological = Array((bySession[sid] ?? []).reversed())
+                let first = chronological.first ?? job
+                out.append(.session(SessionGroup(
+                    id: sid,
+                    startedAt: first.created_at,
+                    source: first.source,
+                    sourceLabel: first.source_label,
+                    srcLang: first.src_lang,
+                    tgtLang: first.tgt_lang,
+                    voice: first.voice,
+                    jobs: chronological,
+                    active: liveActive && sid == liveSessionId
+                )))
+            } else {
+                out.append(.job(job))
+            }
+        }
+        return out
+    }
+
+    /// Currently displayed entry: the pinned one, otherwise the newest.
+    var activeEntry: HistoryEntry? {
+        let entries = historyEntries
+        if let pinnedId, let pinned = entries.first(where: { $0.id == pinnedId }) {
+            return pinned
+        }
+        return entries.first
+    }
+
+    var activeEntryId: String? { activeEntry?.id }
+
+    /// True when the running live session already has at least one committed sentence (so it appears as a group).
+    var currentLiveSessionHasJobs: Bool {
+        guard liveActive, let sid = liveSessionId else { return false }
+        return jobs.contains(where: { $0.session_id == sid })
+    }
 
     func lang(_ code: String) -> Lang? {
         langs.first(where: { $0.code == code })
@@ -297,11 +369,12 @@ final class AppModel: ObservableObject {
             liveStarting = false
             if s.active {
                 liveActive = true
+                liveSessionId = s.session_id
                 if let err = startCapture(for: inputSource) {
                     liveActive = false
                     livePartial = ""
-                    liveLevel = 0
                     systemAudioHint = nil
+                    resetLevel()
                     mic.stop()
                     systemCapture.stop()
                     toast(.error, err)
@@ -309,9 +382,10 @@ final class AppModel: ObservableObject {
                 }
             } else {
                 liveActive = false
+                liveSessionId = nil
                 livePartial = ""
-                liveLevel = 0
                 systemAudioHint = nil
+                resetLevel()
                 mic.stop()
                 systemCapture.stop()
                 if let err = s.error, !err.isEmpty {
@@ -330,6 +404,18 @@ final class AppModel: ObservableObject {
     }
 
     private func maybeAutoPlay(_ job: Job, old: Job?) {
+        // Live session sentences are stitched into ONE growing WAV: resume playback at the start of the
+        // sentence that just finished, instead of replaying the whole file from the beginning.
+        if let sid = job.session_id {
+            guard job.tts.status == .done, let path = job.session_audio_path else { return }
+            let becameDone = old?.tts.status != .done || old?.session_audio_ms != job.session_audio_ms
+            guard becameDone else { return }
+            if settings.auto_speak || job.input_step == 3 {
+                let startMs = Double(job.tts_cues?.first?.start_ms ?? 0)
+                player.play(url: URL(fileURLWithPath: path), jobId: "session:\(sid)", startMs: startMs)
+            }
+            return
+        }
         guard job.tts.status == .done, let path = job.audio_path else { return }
         let becameDone = old?.tts.status != .done || old?.audio_path != path
         guard becameDone else { return }
@@ -451,7 +537,7 @@ final class AppModel: ObservableObject {
         mic.stop()
         systemCapture.stop()
         liveActive = false
-        liveLevel = 0
+        resetLevel()
         systemAudioHint = nil
         do {
             try core.liveStop()
@@ -523,6 +609,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func deleteSession(_ sessionId: String) {
+        if pinnedId == "session:\(sessionId)" { pinnedId = nil }
+        if player.playingJobId == "session:\(sessionId)" {
+            player.stop()
+        } else if let playing = player.playingJobId, jobs.first(where: { $0.id == playing })?.session_id == sessionId {
+            player.stop()
+        }
+        do {
+            try core.deleteSession(sessionId)
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
     func clearHistory() {
         player.stop()
         do {
@@ -532,19 +632,75 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func exportAudio(_ job: Job) {
-        guard let src = job.audio_path else { return }
+    // MARK: - Export (audio gốc / audio lồng tiếng / SRT)
+
+    /// Export one of the four artefacts of the displayed entry.
+    func exportEntry(_ entry: HistoryEntry, kind: ExportKind) {
+        switch kind {
+        case .sourceAudio:
+            guard entry.canExportSourceAudio, let path = entry.sourceAudioPath else {
+                toast(.info, "Chưa có audio gốc để xuất (hoặc phiên đang nghe chưa kết thúc).")
+                return
+            }
+            let srcExt = (path as NSString).pathExtension.lowercased()
+            let ext = srcExt.isEmpty ? "wav" : srcExt
+            copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "goc", ext: ext), title: "Xuất audio gốc")
+        case .translatedAudio:
+            guard let path = entry.ttsAudioPath, FileManager.default.fileExists(atPath: path) else {
+                toast(.info, "Chưa có audio lồng tiếng để xuất.")
+                return
+            }
+            copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "longtieng", ext: "wav"), title: "Xuất audio lồng tiếng")
+        case .sourceSrt:
+            let cues = entry.sourceCues
+            guard !cues.isEmpty else {
+                toast(.info, "Không có mốc thời gian cho bản gốc (chỉ có với audio hoặc phiên nghe).")
+                return
+            }
+            saveText(srtString(cues), suggestedName: exportName(entry, suffix: "goc", ext: "srt"), title: "Xuất SRT audio gốc")
+        case .translatedSrt:
+            let cues = entry.ttsCues
+            guard !cues.isEmpty else {
+                toast(.info, "Chưa có phụ đề bản dịch cho mục này.")
+                return
+            }
+            saveText(srtString(cues), suggestedName: exportName(entry, suffix: "dich", ext: "srt"), title: "Xuất SRT audio lồng tiếng")
+        }
+    }
+
+    private func copyToChosenFile(from srcPath: String, suggestedName: String, title: String) {
+        guard FileManager.default.fileExists(atPath: srcPath) else {
+            toast(.error, "Không tìm thấy tệp nguồn: \(srcPath)")
+            return
+        }
         let panel = NSSavePanel()
-        panel.title = "Lưu âm thanh"
-        panel.nameFieldStringValue = "bamboo-\(job.id).wav"
-        panel.allowedContentTypes = [.wav]
+        panel.title = title
+        panel.nameFieldStringValue = suggestedName
+        let ext = (suggestedName as NSString).pathExtension
+        if let type = UTType(filenameExtension: ext) {
+            panel.allowedContentTypes = [type]
+        }
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         do {
             if FileManager.default.fileExists(atPath: dest.path) {
                 try FileManager.default.removeItem(at: dest)
             }
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: src), to: dest)
-            toast(.success, "Đã lưu tệp WAV")
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: srcPath), to: dest)
+            toast(.success, "Đã lưu \(dest.lastPathComponent)")
+        } catch {
+            toast(.error, "Không lưu được tệp: \(error.localizedDescription)")
+        }
+    }
+
+    private func saveText(_ text: String, suggestedName: String, title: String) {
+        let panel = NSSavePanel()
+        panel.title = title
+        panel.nameFieldStringValue = suggestedName
+        panel.allowedContentTypes = [UTType(filenameExtension: "srt") ?? .plainText]
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        do {
+            try text.write(to: dest, atomically: true, encoding: .utf8)
+            toast(.success, "Đã lưu \(dest.lastPathComponent)")
         } catch {
             toast(.error, "Không lưu được tệp: \(error.localizedDescription)")
         }
@@ -595,6 +751,12 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - Models & downloads
+
+    func toggleHistory() {
+        withAnimation(.easeOut(duration: 0.22)) {
+            showHistory.toggle()
+        }
+    }
 
     func toggleDrawer(_ which: Drawer) {
         if drawer == which {

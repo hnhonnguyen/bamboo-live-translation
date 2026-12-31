@@ -155,25 +155,20 @@ struct BodyText: View {
 
 struct StreamingText: View {
     let text: String
-    @StateObject private var blink = StateBox(false)
 
     var body: some View {
-        (Text(text) + Text(" ▌").foregroundColor(Palette.green2.opacity(blink.value ? 0.15 : 1)))
+        // Static caret (no repeatForever animation: perpetual animations keep SwiftUI's display link busy).
+        (Text(text) + Text(" ▌").foregroundColor(Palette.green2.opacity(0.8)))
             .font(serifFont(17))
             .lineSpacing(4.5)
             .foregroundColor(Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
-                    blink.value = true
-                }
-            }
     }
 }
 
-private extension Text {
+extension Text {
     func placeholderStyle() -> some View {
         self
             .font(uiFont(13.5))
@@ -216,14 +211,12 @@ struct LiveDraftView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 PulsingDot()
-                Text("ĐANG NGHE · \(model.inputSourceCaption.uppercased())")
+                Text("ĐANG NGHE…")
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
                     .foregroundColor(Color(hex: 0xB23A2A))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
                 Spacer(minLength: 4)
-                LevelMeterView(level: model.liveLevel)
+                LiveLevelMeter(meter: model.meter)
             }
             if let hint = model.systemAudioHint {
                 HStack(alignment: .top, spacing: 5) {
@@ -270,25 +263,25 @@ struct LiveDraftView: View {
 }
 
 struct PulsingDot: View {
-    @StateObject private var pulse = StateBox(false)
-
     var body: some View {
+        // Static recording indicator (kept cheap: no perpetual animation while listening).
         ZStack {
+            Circle()
+                .stroke(Palette.redBright.opacity(0.35), lineWidth: 2)
+                .frame(width: 13, height: 13)
             Circle()
                 .fill(Palette.redBright)
                 .frame(width: 8, height: 8)
-            Circle()
-                .stroke(Palette.redBright.opacity(0.55), lineWidth: 2)
-                .frame(width: 8, height: 8)
-                .scaleEffect(pulse.value ? 1.9 : 0.8)
-                .opacity(pulse.value ? 0 : 0.9)
         }
         .frame(width: 14, height: 14)
-        .onAppear {
-            withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) {
-                pulse.value = true
-            }
-        }
+    }
+}
+
+/// Observes only `LiveMeter` so level updates redraw just the bars.
+struct LiveLevelMeter: View {
+    @ObservedObject var meter: LiveMeter
+    var body: some View {
+        LevelMeterView(level: meter.level)
     }
 }
 
@@ -489,7 +482,7 @@ struct TtsPlayerView: View {
             }
 
             Button {
-                model.exportAudio(job)
+                model.exportEntry(.job(job), kind: .translatedAudio)
             } label: {
                 Image(systemName: "square.and.arrow.down")
                     .font(.system(size: 13, weight: .medium))
@@ -508,5 +501,46 @@ struct TtsPlayerView: View {
 
     private var voiceCaption: String {
         job.tts.voice ?? "—"
+    }
+}
+
+// MARK: - Session translation lines (step 2 for a whole live session)
+
+/// One sentence of a live session in the "Dịch" card.
+struct SessionTranslationLine: View {
+    let job: Job
+
+    var body: some View {
+        switch job.mt.status {
+        case .done, .input:
+            if !job.mt.text.isEmpty {
+                BodyText(text: job.mt.text)
+            }
+        case .running:
+            if job.mt.text.isEmpty {
+                waiting("Đang dịch…")
+            } else {
+                StreamingText(text: job.mt.text)
+            }
+        case .pending:
+            waiting("Chờ dịch…")
+        case .error:
+            if !job.mt.text.isEmpty {
+                BodyText(text: job.mt.text, dim: true)
+            }
+            ErrorBoxView(message: job.mt.error ?? "Lỗi dịch")
+        case .skipped:
+            EmptyView()
+        }
+    }
+
+    private func waiting(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small).scaleEffect(0.75)
+            Text(text)
+                .font(uiFont(13))
+                .foregroundColor(Palette.ink3)
+        }
+        .frame(height: 24)
     }
 }

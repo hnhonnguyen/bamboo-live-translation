@@ -44,6 +44,8 @@ char *bamboo_transcribe_file(Bamboo *b, const char *path);
 char *bamboo_run_text_source(Bamboo *b, const char *text);
 char *bamboo_run_text_target(Bamboo *b, const char *text);
 char *bamboo_delete_job(Bamboo *b, const char *id);
+/* Deletes every sentence job that belongs to one live listening session. */
+char *bamboo_delete_session(Bamboo *b, const char *session_id);
 char *bamboo_clear_history(Bamboo *b);
 char *bamboo_cancel_pending(Bamboo *b);
 
