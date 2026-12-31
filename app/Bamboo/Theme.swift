@@ -40,6 +40,9 @@ enum Palette {
     static let redBorder = Color(hex: 0xF2CDC5)
     static let blue = Color(hex: 0x2A66A8)
     static let blueSoft = Color(hex: 0xE6F0FA)
+    static let violet = Color(hex: 0x6B46C1)
+    static let violetSoft = Color(hex: 0xF0EAFB)
+    static let violetBorder = Color(hex: 0xD7C8F2)
 }
 
 func uiFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {

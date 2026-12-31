@@ -375,12 +375,13 @@ pub fn on_live_commit(state: &Arc<AppState>, text: String, src_lang: &str, tgt_l
     if text.is_empty() {
         return;
     }
+    let (source_kind, source_label) = state.live_source.lock().unwrap().clone();
     let job = Job {
         id: state.next_id(),
         created_at: now_ms(),
         input_step: 1,
-        source: "mic".into(),
-        source_label: "Mic trực tiếp".into(),
+        source: source_kind,
+        source_label,
         src_lang: src_lang.to_string(),
         tgt_lang: tgt_lang.to_string(),
         voice: voice.to_string(),

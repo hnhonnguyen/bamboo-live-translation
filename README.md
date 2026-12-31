@@ -21,7 +21,7 @@ App **SwiftUI** native, lõi **Rust**, một binary duy nhất — không WebVie
 ## Tính năng
 
 - **Một pipeline 3 bước, nhập được ở bất kỳ bước nào** — mỗi lượt đều có đủ 3 đầu ra (bản phiên âm / bản dịch / âm thanh) và được lưu vào Lịch sử kèm WAV:
-  1. **Mic trực tiếp** — chữ hiện realtime, câu tự chốt theo VAD + end-of-turn của TinyASR, tự động dịch và đọc thành tiếng.
+  1. **Nghe trực tiếp từ máy** — chọn nguồn ở thẻ 1: **Micro** hoặc **Âm thanh máy** (cuộc họp Zoom/Meet/Teams, YouTube, video…). Với âm thanh máy có thể nghe **toàn bộ âm thanh hệ thống (trừ Bamboo)** hoặc **chỉ một ứng dụng đang phát** (Chrome, Edge, Zoom…). Chữ hiện realtime, câu tự chốt theo VAD + end-of-turn của TinyASR, tự động dịch và đọc thành tiếng.
   2. **Tệp âm thanh** — chọn hoặc kéo thả `wav / mp3 / m4a / aac / flac / ogg / aiff` vào cửa sổ.
   3. **Văn bản nguồn (bước 2)** — bỏ qua STT, dùng nguyên văn làm bản gốc rồi dịch + đọc.
   4. **Văn bản đích (bước 3)** — chỉ chạy TTS, đọc thẳng văn bản người dùng gõ.
@@ -32,7 +32,7 @@ App **SwiftUI** native, lõi **Rust**, một binary duy nhất — không WebVie
 
 ## Yêu cầu
 
-- macOS 14+ trên Apple Silicon (đã test trên M1 Pro 16 GB, macOS 26.7).
+- macOS 14.2+ trên Apple Silicon (đã test trên M1 Pro 16 GB, macOS 26.7). Bản 14.2 là mức tối thiểu vì tính năng nghe âm thanh máy dùng Core Audio process taps.
 - Command Line Tools (`swiftc` 6.x, `clang`) — **không cần cài Xcode**. (App tránh macro `@State` của SwiftUI vì plugin `SwiftUIMacros` chỉ đi kèm Xcode; view dùng `StateBox` nhỏ gọn thay thế.)
 - Rust stable (đã test 1.99), `cmake` (`brew install cmake`) để build llama.cpp, `curl`.
 - Model thiết yếu ~1.2 GB; RAM lúc chạy ~1.5–2 GB.
@@ -53,7 +53,8 @@ Lần đầu bấm **“Nói vào mic”**, macOS sẽ hỏi quyền micro. App 
 
 | Thao tác | Cách làm |
 |---|---|
-| Dịch trực tiếp | **Nói vào mic** (⌘⇧M) → nói → ngắt hơi để chốt câu; bấm **Dừng mic** để kết thúc (câu đang dở cũng được chốt) |
+| Dịch từ micro | Chọn **Micro** ở “NGUỒN NGHE” → **Nói vào mic** (⌘⇧M) → nói → ngắt hơi để chốt câu; bấm **Dừng mic** để kết thúc (câu đang dở cũng được chốt) |
+| Dịch âm thanh máy (họp, YouTube…) | Bấm pill **Âm thanh máy** → chọn **Toàn bộ âm thanh máy** hoặc một **ứng dụng đang phát** → **Bắt đầu nghe**; bấm **Dừng nghe** để kết thúc |
 | Dịch tệp âm thanh | **Tệp âm thanh** (⌘O) hoặc kéo thả tệp vào cửa sổ |
 | Nhập ở bước 2 | Gõ vào ô cuối thẻ **Dịch** → Enter |
 | Nhập ở bước 3 | Gõ vào ô cuối thẻ **Đọc thành tiếng** → Enter |
@@ -61,6 +62,8 @@ Lần đầu bấm **“Nói vào mic”**, macOS sẽ hỏi quyền micro. App 
 | Models | Nút **Models** hoặc ⌘⇧B |
 | Cài đặt | Nút bánh răng hoặc ⌘, |
 | Đổi chiều dịch | Nút ⇄ giữa hai bộ chọn ngôn ngữ |
+
+**Nghe âm thanh máy** dùng Core Audio process taps: không cần cài driver ảo (BlackHole/Loopback), bạn vẫn nghe bình thường, không cần quyền Screen Recording, và âm thanh của chính Bamboo (giọng đọc TTS) được tự động loại trừ để không bị nghe lại thành vòng lặp. Lần đầu bấm **Bắt đầu nghe** với nguồn âm thanh máy, macOS sẽ hỏi quyền **System Audio Recording** (System Settings → Privacy & Security → Screen & System Audio Recording → mục *System Audio Recording Only*). Nếu quyền bị từ chối, tap vẫn “chạy” nhưng chỉ trả về im lặng — app sẽ hiện cảnh báo trong khung “ĐANG NGHE” sau ~4 giây không có tín hiệu. Danh sách ứng dụng trong popover là các ứng dụng **đang phát âm thanh tại lúc mở menu**; muốn nghe Chrome/Edge/Zoom thì mở video hoặc cuộc họp trước rồi mở lại menu.
 
 Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyASR `vi`, `en-es-it-pt` + VAD/TinyPar/TinyLID + VietTiny-TTS và 24 giọng. Có thể tải thêm bất kỳ gói ngôn ngữ nào (35–38 MB/gói) hoặc thả `.gguf` khác vào `models/mt/`.
 
@@ -82,7 +85,7 @@ Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyA
 ## Kiến trúc mã nguồn
 
 ```
-app/Bamboo/            SwiftUI app (BambooApp, AppModel, RustCore, AudioEngine, các View)
+app/Bamboo/            SwiftUI app (BambooApp, AppModel, RustCore, AudioEngine, SystemAudioCapture, các View)
 app/Resources/         icon, logo
 crates/bamboo-core/    engine thuần: asr.rs, mt.rs, tts.rs, audio.rs, langs.rs, paths.rs
 crates/bamboo-ffi/     C ABI (include/bamboo.h), state.rs, pipeline.rs, live.rs, downloads.rs, api.rs
@@ -100,6 +103,7 @@ scripts/               build-app.sh · build-dmg.sh · fetch-models.sh · make_i
   - VietTiny chạy ONNX Runtime với `AutoDevicePolicy::PreferCPU` + CPU EP; mặc định ONNX Runtime trên macOS tự chọn CoreML EP và lỗi với đồ thị int8/dynamic-shape của VietTiny.
   - `crates/bamboo-cli/build.rs` link `libclang_rt.osx.a` vì ONNX Runtime tĩnh (CoreML EP) cần `___isPlatformVersionAtLeast` mà link kiểu Rust không kéo vào; app Swift nhận sẵn qua `swiftc`.
   - llama.cpp được im log (`LlamaBackend::void_logs`) để không rác stderr.
+  - **Âm thanh máy** (`SystemAudioCapture.swift`): `CATapDescription` + `AudioHardwareCreateProcessTap` + một aggregate device riêng tư (`kAudioAggregateDeviceIsPrivateKey`) + `AudioDeviceCreateIOProcIDWithBlock`; tap “toàn bộ” loại trừ HAL process object của chính Bamboo; tap “một ứng dụng” gom mọi process con (helper) cùng tên app (ví dụ `com.google.Chrome.helper.*` → Google Chrome) vào một mixdown. Dữ liệu được chuyển về 16 kHz mono qua `AVAudioConverter` rồi đi chung đường `bamboo_live_push` với micro. `bamboo_live_start(kind, label)` lưu loại nhãn (“mic”/“system”, “Âm thanh máy”, tên app) vào `Job.source`/`Job.source_label`.
 
 ## CLI phát triển
 
@@ -137,5 +141,7 @@ Ghi công: TinyASR (Dmytro Karaush / Telegram), HY-MT2 (Tencent Hunyuan), VietTi
 - ASR cần gói TinyASR cho ngôn ngữ nguồn. Filipino, Tây Tạng, Duy Ngô Nhĩ (có trong Hy-MT2) chưa có gói TinyASR → chỉ nhập văn bản. Tiếng Anh nằm trong gói `en-es-it-pt`.
 - Chưa có "tự nhận diện ngôn ngữ nói" trong UI (TinyLID đã có trong core + model manager); ngôn ngữ nguồn chọn tay.
 - Văn bản dài dịch tuần tự theo đoạn/câu; mỗi đoạn giới hạn 4096 token ngữ cảnh.
-- Live: câu chốt theo end-of-turn của TinyASR; nói liên tục không ngắt hơi thì câu được chốt khi bấm Dừng mic (hoặc khi TinyASR tự cắt ~20 s).
+- Live: câu chốt theo end-of-turn của TinyASR; nói liên tục không ngắt hơi thì câu được chốt khi bấm Dừng (hoặc khi TinyASR tự cắt ~20 s).
+- Âm thanh máy: Apple chỉ cho chọn theo **ứng dụng**, không theo từng cửa sổ/tab. Ứng dụng chưa phát âm thanh sẽ không hiện trong danh sách “ứng dụng đang phát”. Nếu chọn một ứng dụng cụ thể mà tiến trình phát âm thanh của nó được tạo sau khi bắt đầu, hãy chọn lại (hoặc dùng “Toàn bộ âm thanh máy”).
+- Quyền: app cần cả **Microphone** và **System Audio Recording Only** (chỉ khi dùng âm thanh máy).
 - Phân phối: chưa ký Developer ID/notarize; quyền micro có thể bị hỏi lại sau mỗi lần build lại (chữ ký ad-hoc đổi).

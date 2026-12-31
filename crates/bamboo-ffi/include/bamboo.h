@@ -47,10 +47,12 @@ char *bamboo_delete_job(Bamboo *b, const char *id);
 char *bamboo_clear_history(Bamboo *b);
 char *bamboo_cancel_pending(Bamboo *b);
 
-/* Live microphone translation: the host captures audio (AVAudioEngine), converts to 16 kHz mono f32
- * and pushes chunks here. TinyASR commits sentences on its own; committed sentences are translated
- * and synthesized in the background and reported through job-update events. */
-char *bamboo_live_start(Bamboo *b);
+/* Live translation: the host captures audio (microphone via AVAudioEngine, or system/app audio via
+ * Core Audio process taps), converts to 16 kHz mono f32 and pushes chunks here. TinyASR commits
+ * sentences on its own; committed sentences are translated and synthesized in the background and
+ * reported through job-update events. `source_kind` ("mic" | "system") and `source_label` (e.g.
+ * "Mic trực tiếp", "Âm thanh máy", "Google Chrome") are stored on the jobs produced by the session. */
+char *bamboo_live_start(Bamboo *b, const char *source_kind, const char *source_label);
 void bamboo_live_push(Bamboo *b, const float *pcm16k, size_t n);
 char *bamboo_live_stop(Bamboo *b);
 

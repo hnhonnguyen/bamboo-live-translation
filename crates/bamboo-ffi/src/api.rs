@@ -245,10 +245,12 @@ pub extern "C" fn bamboo_cancel_pending(b: *mut Bamboo) -> *mut c_char {
 }
 
 #[no_mangle]
-pub extern "C" fn bamboo_live_start(b: *mut Bamboo) -> *mut c_char {
+pub extern "C" fn bamboo_live_start(b: *mut Bamboo, source_kind: *const c_char, source_label: *const c_char) -> *mut c_char {
     guarded(|| {
         let Some(st) = (unsafe { state(b) }) else { return err_json("handle rỗng") };
-        result_json(live::start(st).map(|_| serde_json::json!({})))
+        let kind = cstr_to_string(source_kind);
+        let label = cstr_to_string(source_label);
+        result_json(live::start(st, &kind, &label).map(|_| serde_json::json!({})))
     })
 }
 

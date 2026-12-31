@@ -30,7 +30,7 @@ SDK="$(xcrun --show-sdk-path)"
 swiftc \
   -swift-version 5 \
   $SWIFT_OPT \
-  -target arm64-apple-macos14.0 \
+  -target arm64-apple-macos14.2 \
   -sdk "$SDK" \
   -import-objc-header "$ROOT/app/Bamboo/Bamboo-Bridging-Header.h" \
   -I "$ROOT/crates/bamboo-ffi/include" \

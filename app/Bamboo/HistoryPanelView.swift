@@ -273,6 +273,7 @@ struct HistoryRowView: View {
     private var iconName: String {
         switch job.source {
         case "mic": return "mic.fill"
+        case "system": return "display"
         case "file": return "waveform"
         default: return "paperplane.fill"
         }
@@ -281,6 +282,7 @@ struct HistoryRowView: View {
     private var iconColor: Color {
         switch job.source {
         case "mic": return Palette.greenDeep
+        case "system": return Palette.violet
         case "file": return Palette.blue
         default: return Palette.amber
         }
@@ -289,6 +291,7 @@ struct HistoryRowView: View {
     private var iconBg: Color {
         switch job.source {
         case "mic": return Palette.greenSoft
+        case "system": return Palette.violetSoft
         case "file": return Palette.blueSoft
         default: return Palette.amberSoft
         }

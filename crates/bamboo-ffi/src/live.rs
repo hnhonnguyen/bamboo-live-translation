@@ -27,10 +27,18 @@ struct LiveUpdate {
 }
 
 /// Start a live translation session with the current settings. Non-blocking.
-pub fn start(state: &Arc<AppState>) -> Result<(), String> {
+/// `kind`: "mic" | "system"; `label`: display label stored on the jobs of this session.
+pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), String> {
     if state.live_active.swap(true, Ordering::SeqCst) {
-        return Err("Đang có phiên mic hoạt động".into());
+        return Err("Đang có phiên nghe hoạt động".into());
     }
+    let kind = if kind == "system" { "system" } else { "mic" }.to_string();
+    let label = if label.trim().is_empty() {
+        if kind == "system" { "Âm thanh máy".to_string() } else { "Mic trực tiếp".to_string() }
+    } else {
+        label.trim().to_string()
+    };
+    *state.live_source.lock().unwrap() = (kind, label);
     let res = (|| -> Result<(), String> {
         let settings = state.settings_snapshot();
         let src = find_lang(&settings.source_lang).ok_or_else(|| "ngôn ngữ nguồn không hợp lệ".to_string())?;

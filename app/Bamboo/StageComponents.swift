@@ -216,15 +216,31 @@ struct LiveDraftView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 PulsingDot()
-                Text("ĐANG NGHE…")
+                Text("ĐANG NGHE · \(model.inputSourceCaption.uppercased())")
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
                     .foregroundColor(Color(hex: 0xB23A2A))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Spacer(minLength: 4)
                 LevelMeterView(level: model.liveLevel)
             }
+            if let hint = model.systemAudioHint {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .padding(.top, 1.5)
+                    Text(hint)
+                        .font(uiFont(11.5))
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundColor(Color(hex: 0x98651C))
+            }
             if model.livePartial.isEmpty {
-                Text("Nói vào micro — câu hoàn chỉnh sẽ tự động được dịch và đọc.")
+                Text(model.inputSourceKind == "system"
+                    ? "Đang phát video hoặc cuộc họp — câu hoàn chỉnh sẽ tự động được dịch và đọc."
+                    : "Nói vào micro — câu hoàn chỉnh sẽ tự động được dịch và đọc.")
                     .font(uiFont(12.8))
                     .lineSpacing(2)
                     .foregroundColor(Palette.ink3)

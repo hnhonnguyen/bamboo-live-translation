@@ -4,10 +4,20 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Where step 1 listens from: the microphone or audio played by the computer.
+enum LiveInputSource: Equatable {
+    case mic
+    /// Everything the Mac plays, except Bamboo's own output.
+    case systemAll
+    /// Only the audio produced by one application.
+    case systemApp(AudioApp)
+}
+
 /// Observable application state. All mutations happen on the main thread.
 final class AppModel: ObservableObject {
     let core = RustCore()
     let mic = MicCapture()
+    let systemCapture = SystemAudioCapture()
     let player = AudioPlayer()
 
     // Static registry (from bootstrap)
@@ -29,6 +39,10 @@ final class AppModel: ObservableObject {
     @Published var liveStarting = false
     @Published var livePartial = ""
     @Published var liveLevel: Float = 0
+    /// Selected step-1 capture source (microphone by default).
+    @Published var inputSource: LiveInputSource = .mic
+    /// Shown in the live panel when system capture started but no sound was received (e.g. TCC denied).
+    @Published var systemAudioHint: String?
 
     @Published var drawer: Drawer?
     @Published var specs: [DownloadSpec] = []
@@ -41,6 +55,7 @@ final class AppModel: ObservableObject {
     private var waiters: [String: (DownloadProgress) -> Void] = [:]
     private var bulkCancel = false
     private var bootstrapped = false
+    private var systemAudioHeard = false
     private let decoder = JSONDecoder()
 
     private static let audioExtensions: Set<String> = [
@@ -61,6 +76,22 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.liveLevel = self.liveLevel * 0.55 + level * 0.45
+            }
+        }
+        systemCapture.onChunk = { [weak self] buffer in
+            self?.core.livePush(buffer)
+        }
+        systemCapture.onLevel = { [weak self] rms in
+            let level = min(1.0, rms * 4.2)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.liveLevel = self.liveLevel * 0.55 + level * 0.45
+                if self.liveActive, self.inputSourceKind == "system", rms > 0.0006 {
+                    self.systemAudioHeard = true
+                    if self.systemAudioHint != nil {
+                        self.systemAudioHint = nil
+                    }
+                }
             }
         }
     }
@@ -129,6 +160,38 @@ final class AppModel: ObservableObject {
     }
 
     var coreReady: Bool { mtInstalled && ttsInstalled && srcPackInstalledForCurrent }
+
+    // MARK: - Input source (step 1)
+
+    var inputSourceKind: String {
+        if case .mic = inputSource { return "mic" }
+        return "system"
+    }
+
+    /// Short label shown in the live panel ("Micro", "Âm thanh máy", app name).
+    var inputSourceCaption: String {
+        switch inputSource {
+        case .mic: return "Micro"
+        case .systemAll: return "Âm thanh máy"
+        case .systemApp(let app): return app.name
+        }
+    }
+
+    /// Label stored on jobs produced by the live session.
+    var inputSourceJobLabel: String {
+        switch inputSource {
+        case .mic: return "Mic trực tiếp"
+        case .systemAll: return "Âm thanh máy"
+        case .systemApp(let app): return app.name
+        }
+    }
+
+    func selectInputSource(_ source: LiveInputSource) {
+        guard !liveActive, !liveStarting else { return }
+        if inputSource != source {
+            inputSource = source
+        }
+    }
 
     // MARK: - Bootstrap
 
@@ -234,10 +297,13 @@ final class AppModel: ObservableObject {
             liveStarting = false
             if s.active {
                 liveActive = true
-                if let err = startMicCapture() {
+                if let err = startCapture(for: inputSource) {
                     liveActive = false
                     livePartial = ""
                     liveLevel = 0
+                    systemAudioHint = nil
+                    mic.stop()
+                    systemCapture.stop()
                     toast(.error, err)
                     try? core.liveStop()
                 }
@@ -245,7 +311,9 @@ final class AppModel: ObservableObject {
                 liveActive = false
                 livePartial = ""
                 liveLevel = 0
+                systemAudioHint = nil
                 mic.stop()
+                systemCapture.stop()
                 if let err = s.error, !err.isEmpty {
                     toast(.error, err)
                 }
@@ -270,12 +338,34 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func startMicCapture() -> String? {
+    private func startCapture(for source: LiveInputSource) -> String? {
         do {
-            try mic.start()
+            switch source {
+            case .mic:
+                try mic.start()
+            case .systemAll:
+                systemAudioHeard = false
+                try systemCapture.start(includePids: [])
+                scheduleSystemSilenceHint()
+            case .systemApp(let app):
+                systemAudioHeard = false
+                try systemCapture.start(includePids: app.pids)
+            }
             return nil
         } catch {
-            return "Không mở được micro: \(error.localizedDescription)"
+            switch source {
+            case .mic: return "Không mở được micro: \(error.localizedDescription)"
+            default: return error.localizedDescription
+            }
+        }
+    }
+
+    /// If system capture runs for a few seconds without a single non-zero sample, the user probably
+    /// has not granted "System Audio Recording Only" (a denied tap silently delivers zeros).
+    private func scheduleSystemSilenceHint() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            guard let self, self.liveActive, self.inputSourceKind == "system", !self.systemAudioHeard, self.systemAudioHint == nil else { return }
+            self.systemAudioHint = "Chưa nhận được âm thanh nào từ máy. Nếu video/cuộc họp đang phát mà vẫn im lặng: mở System Settings → Privacy & Security → Screen & System Audio Recording, bật quyền cho Bamboo (mục System Audio Recording Only) rồi dừng và bắt đầu lại."
         }
     }
 
@@ -329,26 +419,40 @@ final class AppModel: ObservableObject {
         guard !liveActive, !liveStarting else { return }
         pinnedId = nil
         liveStarting = true
-        MicCapture.requestAccess { [weak self] granted in
-            guard let self else { return }
-            guard granted else {
-                self.liveStarting = false
-                self.toast(.error, "Chưa được cấp quyền dùng micro. Mở System Settings → Privacy & Security → Microphone và bật cho Bamboo Live Translation.")
-                return
+        let source = inputSource
+        systemAudioHint = nil
+        if case .mic = source {
+            MicCapture.requestAccess { [weak self] granted in
+                guard let self else { return }
+                guard granted else {
+                    self.liveStarting = false
+                    self.toast(.error, "Chưa được cấp quyền dùng micro. Mở System Settings → Privacy & Security → Microphone và bật cho Bamboo Live Translation.")
+                    return
+                }
+                self.beginLiveSession(kind: "mic", label: self.inputSourceJobLabel)
             }
-            do {
-                try self.core.liveStart()
-            } catch {
-                self.liveStarting = false
-                self.toast(.error, error.localizedDescription)
-            }
+        } else {
+            // Core Audio process taps trigger the "System Audio Recording Only" prompt on first start.
+            beginLiveSession(kind: "system", label: inputSourceJobLabel)
+        }
+    }
+
+    private func beginLiveSession(kind: String, label: String) {
+        systemAudioHeard = false
+        do {
+            try core.liveStart(kind: kind, label: label)
+        } catch {
+            liveStarting = false
+            toast(.error, error.localizedDescription)
         }
     }
 
     func stopLive() {
         mic.stop()
+        systemCapture.stop()
         liveActive = false
         liveLevel = 0
+        systemAudioHint = nil
         do {
             try core.liveStop()
         } catch {

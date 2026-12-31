@@ -113,8 +113,8 @@ final class RustCore {
         try callEmpty { bamboo_cancel_pending($0) }
     }
 
-    func liveStart() throws {
-        try callEmpty { bamboo_live_start($0) }
+    func liveStart(kind: String, label: String) throws {
+        try callEmpty { bamboo_live_start($0, kind, label) }
     }
 
     func liveStop() throws {

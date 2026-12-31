@@ -131,6 +131,7 @@ struct JobBarView: View {
     private func sourceIcon(_ source: String) -> String {
         switch source {
         case "mic": return "mic.fill"
+        case "system": return "display"
         case "file": return "waveform"
         default: return "text.alignleft"
         }
@@ -139,6 +140,7 @@ struct JobBarView: View {
     private func sourceColor(_ source: String) -> Color {
         switch source {
         case "mic": return Palette.greenDeep
+        case "system": return Palette.violet
         case "file": return Palette.blue
         default: return Palette.amber
         }
@@ -147,6 +149,7 @@ struct JobBarView: View {
     private func sourceBg(_ source: String) -> Color {
         switch source {
         case "mic": return Palette.greenSoft
+        case "system": return Palette.violetSoft
         case "file": return Palette.blueSoft
         default: return Palette.amberSoft
         }
@@ -175,6 +178,10 @@ struct AsrStageView: View {
                 copyText: job?.asr.text ?? "",
                 copyLabel: "Bản phiên âm"
             )
+
+            InputSourcePicker()
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
 
             if model.liveActive {
                 LiveDraftView()
@@ -207,7 +214,7 @@ struct AsrStageView: View {
                     } label: {
                         HStack(spacing: 7) {
                             Image(systemName: "stop.fill").font(.system(size: 10.5, weight: .bold))
-                            Text("Dừng mic")
+                            Text(model.inputSourceKind == "system" ? "Dừng nghe" : "Dừng mic")
                         }
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(.white)
@@ -223,11 +230,14 @@ struct AsrStageView: View {
                     } label: {
                         HStack(spacing: 7) {
                             if model.liveStarting {
-                                ProgressView().controlSize(.small).scaleEffect(0.7)
+                                ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
                             } else {
-                                Image(systemName: "mic.fill").font(.system(size: 12.5, weight: .semibold))
+                                Image(systemName: model.inputSourceKind == "system" ? "display" : "mic.fill")
+                                    .font(.system(size: 12.5, weight: .semibold))
                             }
-                            Text(model.liveStarting ? "Đang mở mic…" : "Nói vào mic")
+                            Text(liveButtonTitle)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(.white)
@@ -235,11 +245,11 @@ struct AsrStageView: View {
                         .padding(.vertical, 10)
                         .background(micBackground)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .shadow(color: model.canLive ? Palette.green.opacity(0.35) : .clear, radius: 6, x: 0, y: 4)
+                        .shadow(color: model.canLive ? accentColor.opacity(0.35) : .clear, radius: 6, x: 0, y: 4)
                     }
                     .buttonStyle(PressableStyle())
                     .disabled(model.liveStarting || !model.canLive)
-                    .help(model.liveDisabledReason ?? "Bắt đầu dịch trực tiếp từ micro (⌘⇧M)")
+                    .help(model.liveDisabledReason ?? "Bắt đầu dịch trực tiếp (⌘⇧M)")
                 }
 
                 Button {
@@ -275,11 +285,209 @@ struct AsrStageView: View {
         .stageCard(live: model.liveActive)
     }
 
+    private var isSystem: Bool { model.inputSourceKind == "system" }
+    private var accentColor: Color { isSystem ? Palette.violet : Palette.green }
+
+    private var liveButtonTitle: String {
+        if model.liveStarting {
+            return isSystem ? "Đang kết nối…" : "Đang mở mic…"
+        }
+        if isSystem {
+            return "Bắt đầu nghe"
+        }
+        return "Nói vào mic"
+    }
+
     private var micBackground: LinearGradient {
         if !model.canLive || model.liveStarting {
             return LinearGradient(colors: [Color(hex: 0xC8D2CB), Color(hex: 0xC8D2CB)], startPoint: .top, endPoint: .bottom)
         }
+        if isSystem {
+            return LinearGradient(colors: [Color(hex: 0x7C5AD6), Color(hex: 0x5F3DB8)], startPoint: .top, endPoint: .bottom)
+        }
         return LinearGradient(colors: [Color(hex: 0x238A58), Color(hex: 0x1C7350)], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+// MARK: - Input source picker (step 1)
+
+/// "NGUỒN NGHE  [Micro]  [Âm thanh máy ▾]" — choose what step 1 listens to.
+struct InputSourcePicker: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var open = StateBox(false)
+    @StateObject private var apps = StateBox<[AudioApp]>([])
+
+    private var isMic: Bool { model.inputSourceKind == "mic" }
+    private var locked: Bool { model.liveActive || model.liveStarting }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("NGUỒN NGHE")
+                .font(uiFont(9.5, .bold))
+                .tracking(0.9)
+                .foregroundColor(Palette.ink3)
+
+            HStack(spacing: 6) {
+            // Microphone
+            Button {
+                model.selectInputSource(.mic)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "mic.fill").font(.system(size: 10.5, weight: .semibold))
+                    Text("Micro")
+                }
+                .font(uiFont(12, .semibold))
+                .foregroundColor(isMic ? Palette.greenDeep : Palette.ink2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(isMic ? Palette.greenSoft : Color(hex: 0xFBFAF5))
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(isMic ? Palette.greenBorder : Palette.line, lineWidth: 1))
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(locked)
+            .help("Nghe từ micro của máy")
+
+            // Computer audio (all, or one app)
+            Button {
+                apps.value = SystemAudioCapture.availableApps()
+                open.value = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: isMic ? "display" : "speaker.wave.2.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text(isMic ? "Âm thanh máy" : model.inputSourceCaption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .opacity(0.7)
+                }
+                .font(uiFont(12, .semibold))
+                .foregroundColor(isMic ? Palette.ink2 : Palette.violet)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(isMic ? Color(hex: 0xFBFAF5) : Palette.violetSoft)
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(isMic ? Palette.line : Palette.violetBorder, lineWidth: 1))
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(locked)
+            .help("Nghe âm thanh phát ra từ máy (họp, YouTube…) hoặc từ một ứng dụng")
+            .popover(isPresented: $open.value, arrowEdge: .bottom) {
+                SystemSourcePopover(apps: apps.value, current: model.inputSource) { source in
+                    open.value = false
+                    model.selectInputSource(source)
+                }
+            }
+
+            Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+struct SystemSourcePopover: View {
+    let apps: [AudioApp]
+    let current: LiveInputSource
+    let onPick: (LiveInputSource) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    PopoverRow(
+                        icon: "display",
+                        title: "Toàn bộ âm thanh máy",
+                        subtitle: "Mọi âm thanh phát ra từ máy, trừ âm thanh của Bamboo",
+                        selected: current == .systemAll
+                    ) {
+                        onPick(.systemAll)
+                    }
+
+                    if !apps.isEmpty {
+                        Text("ỨNG DỤNG ĐANG PHÁT ÂM THANH")
+                            .font(uiFont(10, .bold))
+                            .tracking(0.9)
+                            .foregroundColor(Palette.ink3)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
+                        ForEach(apps) { app in
+                            PopoverRow(
+                                icon: "app",
+                                title: app.name,
+                                subtitle: app.isPlaying ? "Chỉ nghe âm thanh từ ứng dụng này" : "Ứng dụng đang mở âm thanh",
+                                selected: current == .systemApp(app)
+                            ) {
+                                onPick(.systemApp(app))
+                            }
+                        }
+                    } else {
+                        Text("Chưa có ứng dụng nào đang phát âm thanh. Hãy mở video hoặc cuộc họp rồi mở lại menu này.")
+                            .font(uiFont(11.5))
+                            .lineSpacing(2)
+                            .foregroundColor(Palette.ink3)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 10)
+                    }
+                }
+                .padding(8)
+            }
+            .frame(width: 300, height: apps.isEmpty ? 190 : 340)
+
+            Text("Apple không cho phép chọn từng cửa sổ — chỉ theo ứng dụng.")
+                .font(uiFont(10.5))
+                .foregroundColor(Palette.ink4)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+        }
+    }
+}
+
+struct PopoverRow: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(selected ? Palette.violet : Palette.ink2)
+                    .frame(width: 26, height: 26)
+                    .background(selected ? Palette.violetSoft : Color(hex: 0x1B2A22, opacity: 0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(uiFont(13, .semibold))
+                        .foregroundColor(Palette.ink)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(uiFont(11))
+                        .foregroundColor(Palette.ink3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Palette.violet)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(selected ? Palette.violetSoft.opacity(0.65) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

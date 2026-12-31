@@ -191,6 +191,8 @@ pub struct AppState {
     pub cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub live_active: AtomicBool,
     pub live_tx: Mutex<Option<SyncSender<LiveMsg>>>,
+    /// (kind, label) of the audio source feeding the current live session ("mic" | "system").
+    pub live_source: Mutex<(String, String)>,
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub counter: AtomicU64,
     pub say_voices: Mutex<Vec<SayVoiceInfo>>,
@@ -240,6 +242,7 @@ impl AppState {
             cancels: Mutex::new(HashMap::new()),
             live_active: AtomicBool::new(false),
             live_tx: Mutex::new(None),
+            live_source: Mutex::new(("mic".to_string(), "Mic trực tiếp".to_string())),
             downloads: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(1),
             say_voices: Mutex::new(Vec::new()),
