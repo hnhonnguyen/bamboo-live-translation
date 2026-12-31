@@ -116,15 +116,17 @@ def draw_culm(layer, cx, width, top, bottom, nodes, stops, highlight=0.42):
     t = np.clip((ly - top) / max(1.0, bottom - top), 0.0, 1.0)
     hw = width * (0.84 + 0.16 * t) / 2.0
 
-    # Smooth tapered capsule caps.
-    r_top = width * 0.84 / 2.0
-    m_top = ly < top + r_top
-    dy = (top + r_top - ly) / r_top
-    hw = np.where(m_top, hw * np.sqrt(np.clip(1.0 - dy * dy, 0.0, 1.0)), hw)
-    r_bot = width * 0.88 / 2.0
-    m_bot = ly > bottom - r_bot
-    dyb = (ly - (bottom - r_bot)) / r_bot
-    hw = np.where(m_bot, hw * np.sqrt(np.clip(1.0 - dyb * dyb, 0.0, 1.0)), hw)
+    # Bamboo culms end flat with only a small bevel — never pill/capsule-rounded ends.
+    r_top = width * 0.15
+    dy_top = ly - top
+    m_top = (dy_top >= 0) & (dy_top < r_top)
+    inset_top = r_top - np.sqrt(np.clip(r_top * r_top - (r_top - dy_top) ** 2, 0.0, None))
+    hw = np.where(m_top, hw - inset_top, hw)
+    r_bot = width * 0.13
+    dy_bot = ly - (bottom - r_bot)
+    m_bot = (dy_bot >= 0) & (dy_bot < r_bot)
+    inset_bot = r_bot - np.sqrt(np.clip(r_bot * r_bot - dy_bot ** 2, 0.0, None))
+    hw = np.where(m_bot, hw - inset_bot, hw)
 
     # Subtle pinch at each node joint makes the culm read as segmented bamboo.
     pinch = np.ones_like(ly)
