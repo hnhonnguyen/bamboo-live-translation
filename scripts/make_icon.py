@@ -91,56 +91,110 @@ def horizontal_stops(stops, t):
 # Emblem drawing
 # ---------------------------------------------------------------------------
 
-def draw_stalk(layer, cx, width, top, bottom, nodes, stops, highlight=0.42):
-    x0 = int(math.floor(p(cx - width / 2 - 6)))
-    x1 = int(math.ceil(p(cx + width / 2 + 6)))
-    y0 = int(math.floor(p(top)))
-    y1 = int(math.ceil(p(bottom)))
+def draw_culm(layer, cx, width, top, bottom, nodes, stops, highlight=0.42):
+    """Draw one continuous tapered bamboo culm with softly raised node rings."""
+    pad = 10.0
+    x0 = int(math.floor(p(cx - width / 2 - pad)))
+    x1 = int(math.ceil(p(cx + width / 2 + pad)))
+    y0 = int(math.floor(p(top - pad)))
+    y1 = int(math.ceil(p(bottom + pad)))
     w, h = x1 - x0, y1 - y0
     if w <= 0 or h <= 0:
         return
 
-    # Capsule mask for the stalk.
-    mask = Image.new("L", (w, h), 0)
-    md = ImageDraw.Draw(mask)
-    left = p(cx - width / 2) - x0
-    right = p(cx + width / 2) - x0
-    md.rounded_rectangle([left, 0, right, h - 1], radius=(right - left) / 2, fill=255)
+    xs, ys = np.meshgrid(
+        np.arange(x0, x1, dtype=np.float32) + 0.5,
+        np.arange(y0, y1, dtype=np.float32) + 0.5,
+    )
+    lx = xs / U
+    ly = ys / U
 
-    # Horizontal gradient (bright glassy left edge -> bamboo green right edge).
-    t = np.linspace(0.0, 1.0, w, dtype=np.float32)
-    col = horizontal_stops(stops, t)
-    grad = np.tile(col[None, :, :], (h, 1, 1))
-    # Subtle vertical shading: slightly darker toward the base, bright top.
-    vy = np.linspace(1.04, 0.93, h, dtype=np.float32)[:, None, None]
-    grad = np.clip(grad * vy, 0, 255).astype(np.uint8)
-    alpha = np.full((h, w), 255, dtype=np.uint8)
-    sprite = Image.fromarray(np.dstack([grad, alpha]), "RGBA")
+    def culm_width(y):
+        t = max(0.0, min(1.0, (y - top) / max(1.0, bottom - top)))
+        return width * (0.84 + 0.16 * t)
 
-    # Node bands clipped to the stalk.
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
-    band = p(11)
+    t = np.clip((ly - top) / max(1.0, bottom - top), 0.0, 1.0)
+    hw = width * (0.84 + 0.16 * t) / 2.0
+
+    # Smooth tapered capsule caps.
+    r_top = width * 0.84 / 2.0
+    m_top = ly < top + r_top
+    dy = (top + r_top - ly) / r_top
+    hw = np.where(m_top, hw * np.sqrt(np.clip(1.0 - dy * dy, 0.0, 1.0)), hw)
+    r_bot = width * 0.88 / 2.0
+    m_bot = ly > bottom - r_bot
+    dyb = (ly - (bottom - r_bot)) / r_bot
+    hw = np.where(m_bot, hw * np.sqrt(np.clip(1.0 - dyb * dyb, 0.0, 1.0)), hw)
+
+    # Subtle pinch at each node joint makes the culm read as segmented bamboo.
+    pinch = np.ones_like(ly)
     for ny in nodes:
-        yy = p(ny) - y0
-        od.rounded_rectangle([-p(20), yy - band, w + p(20), yy + band], radius=band, fill=(40, 118, 86, 150))
-        od.line([(0, yy + band + p(2)), (w, yy + band + p(2))], fill=(255, 255, 255, 115), width=max(1, int(p(2.4))))
-    sprite = Image.alpha_composite(sprite, overlay)
+        pinch *= 1.0 - 0.07 * np.exp(-((ly - ny) / 7.0) ** 2)
+    hw = hw * pinch
+    dist = hw - np.abs(lx - cx)
+    mask_f = np.clip(dist * U + 0.5, 0.0, 1.0)
+    if float(mask_f.max()) <= 0.0:
+        return
 
-    # Glossy highlight strip on the left side.
-    gloss = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(gloss)
-    gx0 = left + (right - left) * 0.17
-    gx1 = left + (right - left) * 0.31
-    gd.rounded_rectangle([gx0, h * 0.055, gx1, h * 0.90], radius=max(1, int((gx1 - gx0) / 2)),
-                         fill=(255, 255, 255, int(255 * highlight)))
-    gloss = gloss.filter(ImageFilter.GaussianBlur(p(1.6)))
-    sprite = Image.alpha_composite(sprite, gloss)
+    # Horizontal cylindrical gradient.
+    tx = np.clip((np.arange(w, dtype=np.float32) + x0 + 0.5 - p(cx - width / 2)) / p(width), 0.0, 1.0)
+    col = horizontal_stops(stops, tx)
+    grad = np.tile(col[None, :, :], (h, 1, 1))
 
-    # Clip everything to the capsule.
-    a = ImageChops.multiply(sprite.getchannel("A"), mask)
-    sprite.putalpha(a)
-    layer.alpha_composite(sprite, dest=(x0, y0))
+    # Vertical shading + gentle dips at node joints (bulging internodes).
+    shade = np.linspace(1.035, 0.94, h, dtype=np.float32)
+    for ny in nodes:
+        d = ly[:, 0] - ny
+        shade *= 1.0 - 0.12 * np.exp(-(d / 8.5) ** 2)
+    grad = np.clip(grad * shade[:, None, None], 0, 255)
+
+    # Glossy highlight strip along the left side.
+    gx0, gx1 = cx - width * 0.30, cx - width * 0.13
+    inside = np.clip((lx - gx0) * U + 0.5, 0.0, 1.0) * np.clip((gx1 - lx) * U + 0.5, 0.0, 1.0)
+    ga = (inside * mask_f * highlight)[..., None]
+    grad = grad * (1.0 - ga) + 255.0 * ga
+
+    arr = np.zeros((h, w, 4), dtype=np.uint8)
+    arr[..., :3] = np.clip(grad, 0, 255).astype(np.uint8)
+    arr[..., 3] = np.clip(mask_f * 255.0, 0, 255).astype(np.uint8)
+    layer.alpha_composite(Image.fromarray(arr, "RGBA"), dest=(x0, y0))
+
+    # Node rings: thin, slightly raised joints with a pale ridge underneath.
+    for ny in nodes:
+        rw = culm_width(ny) * 0.94 + 7.0
+        rh = 11.5
+        nx0 = int(math.floor(p(cx - rw / 2)))
+        nx1 = int(math.ceil(p(cx + rw / 2)))
+        ny0 = int(math.floor(p(ny - rh / 2)))
+        ny1 = int(math.ceil(p(ny + rh / 2)))
+        nw, nh = nx1 - nx0, ny1 - ny0
+        if nw <= 0 or nh <= 0:
+            continue
+        mask = Image.new("L", (nw, nh), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, nw - 1, nh - 1], radius=nh / 2, fill=255)
+        tt = np.linspace(0.0, 1.0, nw, dtype=np.float32)
+        c_left = np.array([112, 184, 126], dtype=np.float32)
+        c_mid = np.array([62, 138, 98], dtype=np.float32)
+        c_right = np.array([34, 96, 72], dtype=np.float32)
+        n_arr = np.zeros((nh, nw, 4), dtype=np.uint8)
+        for k in range(3):
+            c = np.where(tt < 0.42, c_left[k] + (c_mid[k] - c_left[k]) * (tt / 0.42),
+                         c_mid[k] + (c_right[k] - c_mid[k]) * ((tt - 0.42) / 0.58))
+            n_arr[..., k] = np.broadcast_to(c[None, :], (nh, nw)).astype(np.uint8)
+        n_arr[..., 3] = 255
+        ring = Image.fromarray(n_arr, "RGBA")
+        ring.putalpha(mask)
+        layer.alpha_composite(ring, dest=(nx0, ny0))
+
+        # subtle dark groove above the joint + pale ridge below it
+        groove = Image.new("RGBA", (nw, max(1, int(p(2.4)))), (22, 72, 54, 120))
+        layer.alpha_composite(groove, dest=(nx0, ny0 - int(p(1.2))))
+        ridge_h = max(2, int(p(2.3)))
+        ridge = Image.new("RGBA", (nw, ridge_h), (230, 252, 214, 140))
+        ridge_mask = Image.new("L", (nw, ridge_h), 0)
+        ImageDraw.Draw(ridge_mask).rounded_rectangle([0, 0, nw - 1, ridge_h - 1], radius=ridge_h / 2, fill=255)
+        ridge.putalpha(ridge_mask)
+        layer.alpha_composite(ridge, dest=(nx0, ny1 - ridge_h + 1))
 
 
 def leaf_polygon(base, angle, length, width, bend, samples=42):
@@ -169,7 +223,7 @@ def leaf_polygon(base, angle, length, width, bend, samples=42):
     for i, ((x, y), (tx, ty)) in enumerate(zip(centers, tangents)):
         t = i / samples
         # Width profile: pointed at tip, gently narrowed at base.
-        w = width * (math.sin(math.pi * (t ** 0.82)) ** 0.9)
+        w = width * (math.sin(math.pi * (t ** 0.88)) ** 1.0)
         nx, ny = -ty, tx
         left_pts.append((x + nx * w, y + ny * w))
         right_pts.append((x - nx * w, y - ny * w))
@@ -220,8 +274,26 @@ def draw_leaf(layer, base_logical, angle_deg, length_logical, width_logical, ben
     layer.alpha_composite(sprite, dest=(minx, miny))
 
 
+def draw_twig(layer, p0, p1, p2, width_logical, color=(58, 138, 94)):
+    """Thin curved bamboo branch (quadratic Bezier) with a soft highlight."""
+    pts = []
+    import math as m
+    for i in range(25):
+        t = i / 24.0
+        mt = 1 - t
+        x = mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0]
+        y = mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1]
+        pts.append((p(x), p(y)))
+    d = ImageDraw.Draw(layer)
+    d.line(pts, fill=color + (255,), width=max(1, int(p(width_logical))), joint="curve")
+    # pale upper highlight
+    hi = [(x, y - p(1.2)) for x, y in pts]
+    d.line(hi, fill=(186, 238, 172, 190), width=max(1, int(p(width_logical * 0.38))), joint="curve")
+
+
 def draw_wave(layer, glow_layer):
-    heights = [48, 86, 124, 152, 122, 84, 48]
+    # Horizontally mirrored (left/right) envelope, anchored at the bottom (not top/bottom symmetric).
+    heights = [52, 90, 128, 156, 128, 90, 52]
     bar_w, gap = 34, 25
     total = len(heights) * bar_w + (len(heights) - 1) * gap
     x = (S - total) / 2
@@ -238,7 +310,7 @@ def draw_wave(layer, glow_layer):
         # Vertical white -> mint gradient.
         t = np.linspace(0.0, 1.0, h, dtype=np.float32)
         c0 = np.array([252, 255, 252], dtype=np.float32)
-        c1 = np.array([166, 244, 210], dtype=np.float32)
+        c1 = np.array([136, 236, 196], dtype=np.float32)
         arr = np.zeros((h, w, 4), dtype=np.uint8)
         for k in range(3):
             col = c0[k] * (1 - t) + c1[k] * t
@@ -258,18 +330,18 @@ def render_master():
     img_f = linear_gradient_rgb(
         N,
         [
-            (0.0, (16, 108, 92)),
-            (0.42, (9, 72, 64)),
-            (0.74, (6, 48, 45)),
-            (1.0, (3, 27, 27)),
+            (0.0, (118, 238, 184)),
+            (0.35, (46, 194, 154)),
+            (0.70, (20, 154, 134)),
+            (1.0, (11, 112, 108)),
         ],
         (0, 0),
         (N, N),
     )
-    add_radial(img_f, p(250), p(170), p(600), (116, 242, 192), 0.56, 2.2)
-    add_radial(img_f, p(860), p(360), p(520), (60, 196, 214), 0.32, 2.3)
-    add_radial(img_f, p(740), p(900), p(520), (164, 224, 112), 0.18, 2.4)
-    add_radial(img_f, p(512), p(560), p(420), (84, 230, 180), 0.17, 2.2)
+    add_radial(img_f, p(240), p(150), p(620), (238, 255, 190), 0.52, 2.1)
+    add_radial(img_f, p(850), p(330), p(540), (126, 244, 246), 0.38, 2.2)
+    add_radial(img_f, p(720), p(910), p(520), (196, 248, 128), 0.26, 2.3)
+    add_radial(img_f, p(512), p(540), p(440), (210, 255, 214), 0.22, 2.2)
     for k in range(3):
         img_f[..., k] = np.clip(img_f[..., k], 0, 255)
     base = Image.fromarray(np.dstack([img_f.astype(np.uint8), np.full((N, N), 255, dtype=np.uint8)]), "RGBA")
@@ -285,35 +357,50 @@ def render_master():
     # Dark glass halo disc behind the bamboo (adds depth / refraction).
     halo = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     hd = ImageDraw.Draw(halo)
-    hd.rounded_rectangle([p(222), p(138), p(802), p(892)], radius=p(250), fill=(4, 34, 30, 96))
+    hd.rounded_rectangle([p(222), p(138), p(802), p(892)], radius=p(250), fill=(4, 62, 54, 62))
     halo = halo.filter(ImageFilter.GaussianBlur(p(22)))
     base = Image.alpha_composite(base, halo)
 
     # --- Emblem: bamboo stalks + leaves -------------------------------------------
     leaf_specs = [
         # base, angle, length, width, bend, base colour, tip colour
-        ((335, 378), -160, 150, 27, 24, (112, 203, 132), (198, 244, 162)),
-        ((340, 376), -20, 142, 26, -22, (104, 196, 128), (188, 240, 154)),
-        ((684, 418), -163, 136, 24, 22, (104, 196, 128), (184, 238, 154)),
-        ((690, 416), -17, 138, 24, -20, (110, 201, 130), (194, 242, 160)),
-        ((500, 230), -148, 178, 30, 27, (122, 212, 138), (214, 250, 172)),
-        ((526, 228), -32, 172, 29, -25, (122, 212, 138), (210, 248, 170)),
-        ((512, 208), -90, 126, 25, 10, (148, 228, 148), (228, 255, 186)),
+        ((326, 334), -163, 150, 16, 22, (72, 166, 108), (178, 236, 142)),
+        ((338, 328), -110, 156, 16, 6, (82, 176, 114), (190, 242, 150)),
+        ((348, 332), -34, 140, 15, -20, (74, 168, 110), (176, 235, 140)),
+        ((678, 380), -150, 140, 15, 20, (70, 164, 106), (174, 234, 140)),
+        ((686, 374), -92, 144, 15, 7, (80, 174, 112), (188, 240, 148)),
+        ((696, 378), -30, 134, 14, -19, (74, 168, 110), (176, 235, 140)),
+        ((496, 204), -152, 190, 17, 26, (86, 182, 118), (204, 248, 160)),
+        ((528, 202), -28, 184, 16, -26, (86, 182, 118), (200, 246, 158)),
+        ((512, 190), -88, 148, 16, 8, (112, 202, 128), (220, 252, 176)),
+        ((520, 202), -60, 118, 14, -14, (100, 194, 124), (204, 248, 160)),
+        # side branch leaves (right sprig)
+        ((782, 490), -12, 130, 16, -16, (76, 170, 110), (184, 238, 148)),
+        ((786, 486), -48, 126, 15, -12, (80, 174, 112), (190, 240, 150)),
+        ((780, 494), 18, 100, 14, 12, (70, 162, 106), (172, 232, 138)),
+        # side branch leaves (left sprig)
+        ((254, 468), -168, 126, 16, 16, (76, 170, 110), (184, 238, 148)),
+        ((250, 464), -124, 120, 15, 8, (80, 174, 112), (190, 240, 150)),
+        ((256, 472), 160, 98, 14, 10, (70, 162, 106), (172, 232, 138)),
     ]
     stalk_specs = [
         # cx, width, top, bottom, nodes, colour stops, highlight
-        (335, 106, 368, 694, [452, 552, 650],
-         [(0.0, (224, 248, 212)), (0.32, (186, 238, 174)), (0.68, (140, 209, 150)), (1.0, (92, 171, 124))], 0.36),
-        (689, 102, 404, 696, [484, 578, 672],
-         [(0.0, (216, 244, 204)), (0.32, (174, 230, 166)), (0.68, (128, 198, 145)), (1.0, (84, 161, 119))], 0.34),
-        (512, 128, 204, 696, [298, 420, 542, 662],
-         [(0.0, (240, 255, 228)), (0.30, (210, 248, 190)), (0.64, (166, 230, 162)), (1.0, (112, 193, 137))], 0.44),
+        (338, 78, 326, 694, [418, 510, 602],
+         [(0.0, (218, 248, 204)), (0.30, (176, 234, 164)), (0.66, (132, 206, 146)), (1.0, (84, 166, 120))], 0.34),
+        (686, 74, 372, 690, [454, 536, 618],
+         [(0.0, (210, 244, 198)), (0.30, (166, 228, 160)), (0.66, (122, 196, 140)), (1.0, (78, 158, 116))], 0.32),
+        (512, 90, 188, 704, [296, 404, 512, 620],
+         [(0.0, (238, 255, 224)), (0.28, (204, 246, 184)), (0.64, (158, 226, 158)), (1.0, (104, 186, 134))], 0.42),
     ]
     # Draw back stalks first, then leaves on top so the bases blend into the caps.
     emblem_stalks = Image.new("RGBA", (N, N), (0, 0, 0, 0))
-    draw_stalk(emblem_stalks, *stalk_specs[0])
-    draw_stalk(emblem_stalks, *stalk_specs[1])
-    draw_stalk(emblem_stalks, *stalk_specs[2])
+    draw_culm(emblem_stalks, *stalk_specs[0])
+    draw_culm(emblem_stalks, *stalk_specs[1])
+    draw_culm(emblem_stalks, *stalk_specs[2])
+
+    # Side branches growing from culm nodes (classic bamboo silhouette).
+    draw_twig(emblem_stalks, (338 - 26, 510), (286, 476), (252, 464), 5.2)
+    draw_twig(emblem_stalks, (686 + 24, 536), (750, 502), (784, 488), 5.2)
 
     # Compose leaves over stalks (so leaf bases blend into the top caps).
     leaves = Image.new("RGBA", (N, N), (0, 0, 0, 0))
@@ -336,11 +423,11 @@ def render_master():
     draw_wave(wave, glow)
     # Mint glow halos.
     glow_col = Image.new("RGBA", (N, N), (86, 240, 190, 255))
-    glow_col.putalpha(glow.getchannel("A").point(lambda v: int(v * 0.58)))
+    glow_col.putalpha(glow.getchannel("A").point(lambda v: int(v * 0.68)))
     base = Image.alpha_composite(base, glow_col.filter(ImageFilter.GaussianBlur(p(14))))
     # Subtle dark separation shadow for the bars.
     bar_shadow = Image.new("RGBA", (N, N), (1, 20, 18, 255))
-    bar_shadow.putalpha(wave.getchannel("A").filter(ImageFilter.GaussianBlur(p(5))).point(lambda v: int(v * 0.42)))
+    bar_shadow.putalpha(wave.getchannel("A").filter(ImageFilter.GaussianBlur(p(6))).point(lambda v: int(v * 0.56)))
     bar_shadow = ImageChops.offset(bar_shadow, 0, int(p(5)))
     base = Image.alpha_composite(base, bar_shadow)
     base = Image.alpha_composite(base, wave)
