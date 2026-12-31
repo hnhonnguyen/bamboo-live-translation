@@ -1,0 +1,129 @@
+import Foundation
+
+/// Thin Swift wrapper around the C ABI exported by crates/bamboo-ffi.
+final class RustCore {
+    private var handle: OpaquePointer?
+
+    /// Called on an arbitrary background thread for every event emitted by the core.
+    var onEvent: ((_ name: String, _ payload: Data) -> Void)?
+
+    init() {
+        let userdata = Unmanaged.passUnretained(self).toOpaque()
+        handle = bamboo_new({ eventPtr, userdata in
+            guard let eventPtr, let userdata else { return }
+            let text = String(cString: eventPtr)
+            let core = Unmanaged<RustCore>.fromOpaque(userdata).takeUnretainedValue()
+            core.dispatch(text)
+        }, userdata)
+    }
+
+    deinit {
+        if let handle {
+            bamboo_free(handle)
+        }
+    }
+
+    private func dispatch(_ text: String) {
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let name = obj["event"] as? String
+        else { return }
+        let payload: Data
+        if let payloadObj = obj["payload"], JSONSerialization.isValidJSONObject(payloadObj),
+           let d = try? JSONSerialization.data(withJSONObject: payloadObj) {
+            payload = d
+        } else {
+            payload = Data("{}".utf8)
+        }
+        onEvent?(name, payload)
+    }
+
+    private func call<T: Decodable>(_ type: T.Type, _ body: (OpaquePointer?) -> UnsafeMutablePointer<CChar>?) throws -> T {
+        let ptr = body(handle)
+        guard let ptr else { throw RustError.message("Lỗi Rust không trả về dữ liệu") }
+        let text = String(cString: ptr)
+        bamboo_string_free(ptr)
+        let env = try JSONDecoder().decode(APIResult<T>.self, from: Data(text.utf8))
+        if env.ok, let data = env.data {
+            return data
+        }
+        throw RustError.message(env.error ?? "Lỗi không xác định từ lõi Rust")
+    }
+
+    private func callEmpty(_ body: (OpaquePointer?) -> UnsafeMutablePointer<CChar>?) throws {
+        _ = try call(EmptyData.self, body)
+    }
+
+    // MARK: - Queries & commands
+
+    func bootstrap() throws -> Bootstrap {
+        try call(Bootstrap.self) { bamboo_bootstrap($0) }
+    }
+
+    func updateSettings(_ settings: Settings) throws -> Settings {
+        let json = String(data: try JSONEncoder().encode(settings), encoding: .utf8) ?? "{}"
+        return try call(Settings.self) { bamboo_update_settings($0, json) }
+    }
+
+    func refreshSayVoices() throws -> [SayVoice] {
+        try call([SayVoice].self) { bamboo_refresh_say_voices($0) }
+    }
+
+    func downloadSpecs() throws -> [DownloadSpec] {
+        try call([DownloadSpec].self) { bamboo_download_specs($0) }
+    }
+
+    func missingModels(prefix: String) throws -> [String] {
+        try call([String].self) { bamboo_missing_models($0, prefix) }
+    }
+
+    func missingEssentials() throws -> [String] {
+        try call([String].self) { bamboo_missing_essentials($0) }
+    }
+
+    func downloadModel(_ id: String) throws {
+        try callEmpty { bamboo_download_model($0, id) }
+    }
+
+    func cancelDownload(_ id: String) throws {
+        try callEmpty { bamboo_cancel_download($0, id) }
+    }
+
+    func transcribeFile(_ path: String) throws -> String {
+        try call(String.self) { bamboo_transcribe_file($0, path) }
+    }
+
+    func runTextSource(_ text: String) throws -> String {
+        try call(String.self) { bamboo_run_text_source($0, text) }
+    }
+
+    func runTextTarget(_ text: String) throws -> String {
+        try call(String.self) { bamboo_run_text_target($0, text) }
+    }
+
+    func deleteJob(_ id: String) throws {
+        try callEmpty { bamboo_delete_job($0, id) }
+    }
+
+    func clearHistory() throws {
+        try callEmpty { bamboo_clear_history($0) }
+    }
+
+    func cancelPending() throws {
+        try callEmpty { bamboo_cancel_pending($0) }
+    }
+
+    func liveStart() throws {
+        try callEmpty { bamboo_live_start($0) }
+    }
+
+    func liveStop() throws {
+        try callEmpty { bamboo_live_stop($0) }
+    }
+
+    /// Hot path from the audio thread: 16 kHz mono f32 samples.
+    func livePush(_ samples: UnsafeBufferPointer<Float>) {
+        guard let handle, let base = samples.baseAddress, samples.count > 0 else { return }
+        bamboo_live_push(handle, base, samples.count)
+    }
+}

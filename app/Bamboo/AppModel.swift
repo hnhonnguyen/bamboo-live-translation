@@ -1,0 +1,611 @@
+import AppKit
+import Combine
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Observable application state. All mutations happen on the main thread.
+final class AppModel: ObservableObject {
+    let core = RustCore()
+    let mic = MicCapture()
+    let player = AudioPlayer()
+
+    // Static registry (from bootstrap)
+    @Published var langs: [Lang] = []
+    @Published var packs: [AsrPack] = []
+    @Published var voices: [VietVoice] = []
+    @Published var dataDir = ""
+    @Published var version = "0.1.0"
+    @Published var booted = false
+
+    // Dynamic state
+    @Published var settings = Settings.default
+    @Published var status: ModelStatus?
+    /// Newest first.
+    @Published var jobs: [Job] = []
+    /// When nil the newest job is shown in the pipeline board.
+    @Published var pinnedId: String?
+    @Published var liveActive = false
+    @Published var liveStarting = false
+    @Published var livePartial = ""
+    @Published var liveLevel: Float = 0
+
+    @Published var drawer: Drawer?
+    @Published var specs: [DownloadSpec] = []
+    @Published var downloads: [String: DownloadProgress] = [:]
+    @Published var missingTts: [String] = []
+    @Published var missingEssential: [String] = []
+    @Published var bulk = BulkState()
+    @Published var toasts: [Toast] = []
+
+    private var waiters: [String: (DownloadProgress) -> Void] = [:]
+    private var bulkCancel = false
+    private var bootstrapped = false
+    private let decoder = JSONDecoder()
+
+    private static let audioExtensions: Set<String> = [
+        "wav", "mp3", "m4a", "aac", "flac", "ogg", "oga", "aiff", "aif", "caf", "mp4", "mov", "opus", "webm",
+    ]
+
+    init() {
+        core.onEvent = { [weak self] name, payload in
+            DispatchQueue.main.async {
+                self?.handleEvent(name, payload)
+            }
+        }
+        mic.onChunk = { [weak self] buffer in
+            self?.core.livePush(buffer)
+        }
+        mic.onLevel = { [weak self] rms in
+            let level = min(1.0, rms * 4.2)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.liveLevel = self.liveLevel * 0.55 + level * 0.45
+            }
+        }
+    }
+
+    // MARK: - Derived state
+
+    var activeJob: Job? {
+        if let pinnedId, let job = jobs.first(where: { $0.id == pinnedId }) {
+            return job
+        }
+        return jobs.first
+    }
+
+    var activeId: String? { activeJob?.id }
+
+    func lang(_ code: String) -> Lang? {
+        langs.first(where: { $0.code == code })
+    }
+
+    func voice(_ id: String) -> VietVoice? {
+        voices.first(where: { $0.id == id })
+    }
+
+    func packInstalled(_ pack: String) -> Bool {
+        status?.asr_packs.first(where: { $0.id == "asr-pack-\(pack)" })?.installed ?? false
+    }
+
+    func commonInstalled(_ id: String) -> Bool {
+        status?.asr_common.first(where: { $0.id == id })?.installed ?? false
+    }
+
+    /// Why live mic is unavailable (nil = available).
+    var liveDisabledReason: String? {
+        if liveActive { return nil }
+        guard let src = lang(settings.source_lang) else { return "Chọn ngôn ngữ nguồn" }
+        guard let pack = src.asr_pack else {
+            return "TinyASR chưa có gói cho \(src.native) — hãy nhập văn bản hoặc chọn ngôn ngữ khác"
+        }
+        if !packInstalled(pack) {
+            return "Chưa tải gói nhận dạng \(pack) cho \(src.native) (mở Models để tải)"
+        }
+        if !commonInstalled("asr-vad") {
+            return "Chưa tải Silero VAD (mở Models để tải)"
+        }
+        return nil
+    }
+
+    var canLive: Bool { liveDisabledReason == nil }
+
+    func sayVoiceFor(_ lang: Lang?) -> String? {
+        guard let lang, let voices = status?.say_voices else { return nil }
+        for locale in lang.say_locales {
+            if let v = voices.first(where: { $0.locale.lowercased() == locale.lowercased() }) {
+                return v.name
+            }
+        }
+        return nil
+    }
+
+    var mtInstalled: Bool { status?.mt.contains(where: { $0.installed }) ?? false }
+    var ttsInstalled: Bool { status?.tts_ready ?? false }
+
+    var srcPackInstalledForCurrent: Bool {
+        guard let src = lang(settings.source_lang), let pack = src.asr_pack else { return false }
+        return packInstalled(pack)
+    }
+
+    var coreReady: Bool { mtInstalled && ttsInstalled && srcPackInstalledForCurrent }
+
+    // MARK: - Bootstrap
+
+    func bootstrapIfNeeded() {
+        guard !bootstrapped else { return }
+        bootstrapped = true
+        do {
+            let b = try core.bootstrap()
+            settings = b.settings
+            status = b.status
+            langs = b.langs
+            packs = b.asr_packs
+            voices = b.voices
+            dataDir = b.data_dir
+            version = b.version
+            jobs = b.history
+            booted = true
+            refreshMissing()
+        } catch {
+            booted = true
+            toast(.error, "Không khởi động được: \(error.localizedDescription)")
+        }
+    }
+
+    func refreshMissing() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let tts = (try? self.core.missingModels(prefix: "tts")) ?? []
+            let essential = (try? self.core.missingEssentials()) ?? []
+            let specs = (try? self.core.downloadSpecs()) ?? []
+            DispatchQueue.main.async {
+                self.missingTts = tts
+                self.missingEssential = essential
+                self.specs = specs
+            }
+        }
+    }
+
+    func refreshStatus() {
+        refreshMissing()
+        if let voices = try? core.refreshSayVoices() {
+            status?.say_voices = voices
+        }
+    }
+
+    // MARK: - Event handling
+
+    private func handleEvent(_ name: String, _ payload: Data) {
+        switch name {
+        case "job-update":
+            guard let job = try? decoder.decode(Job.self, from: payload) else { return }
+            if let idx = jobs.firstIndex(where: { $0.id == job.id }) {
+                let old = jobs[idx]
+                jobs[idx] = job
+                maybeAutoPlay(job, old: old)
+            } else {
+                jobs.insert(job, at: 0)
+                if jobs.count > 300 {
+                    jobs.removeLast(jobs.count - 300)
+                }
+                maybeAutoPlay(job, old: nil)
+            }
+
+        case "job-remove":
+            if let id = try? decoder.decode(String.self, from: payload) {
+                jobs.removeAll { $0.id == id }
+                if pinnedId == id { pinnedId = nil }
+            }
+
+        case "history-cleared":
+            jobs = []
+            pinnedId = nil
+            player.stop()
+
+        case "settings":
+            if let s = try? decoder.decode(Settings.self, from: payload) {
+                settings = s
+            }
+
+        case "models-changed":
+            if let st = try? decoder.decode(ModelStatus.self, from: payload) {
+                let cached = status?.say_voices ?? []
+                var merged = st
+                if !cached.isEmpty { merged.say_voices = cached }
+                status = merged
+            }
+            refreshMissing()
+
+        case "download-progress":
+            guard let p = try? decoder.decode(DownloadProgress.self, from: payload) else { return }
+            downloads[p.id] = p
+            if p.state != "downloading" {
+                if let waiter = waiters.removeValue(forKey: p.id) {
+                    waiter(p)
+                }
+                if p.state == "error" {
+                    toast(.error, "Tải \(p.id) lỗi: \(p.error ?? "không rõ")")
+                }
+            }
+
+        case "live-state":
+            guard let s = try? decoder.decode(LiveStateEvent.self, from: payload) else { return }
+            liveStarting = false
+            if s.active {
+                liveActive = true
+                if let err = startMicCapture() {
+                    liveActive = false
+                    livePartial = ""
+                    liveLevel = 0
+                    toast(.error, err)
+                    try? core.liveStop()
+                }
+            } else {
+                liveActive = false
+                livePartial = ""
+                liveLevel = 0
+                mic.stop()
+                if let err = s.error, !err.isEmpty {
+                    toast(.error, err)
+                }
+            }
+
+        case "live-update":
+            if let u = try? decoder.decode(LiveUpdateEvent.self, from: payload) {
+                livePartial = u.partial
+            }
+
+        default:
+            break
+        }
+    }
+
+    private func maybeAutoPlay(_ job: Job, old: Job?) {
+        guard job.tts.status == .done, let path = job.audio_path else { return }
+        let becameDone = old?.tts.status != .done || old?.audio_path != path
+        guard becameDone else { return }
+        if settings.auto_speak || job.input_step == 3 {
+            player.play(url: URL(fileURLWithPath: path), jobId: job.id)
+        }
+    }
+
+    private func startMicCapture() -> String? {
+        do {
+            try mic.start()
+            return nil
+        } catch {
+            return "Không mở được micro: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Settings
+
+    func update(_ mutate: (inout Settings) -> Void) {
+        var next = settings
+        mutate(&next)
+        settings = next
+        do {
+            let saved = try core.updateSettings(next)
+            settings = saved
+        } catch {
+            toast(.error, "Không lưu được cài đặt: \(error.localizedDescription)")
+        }
+    }
+
+    func setSourceLang(_ code: String) {
+        update { s in
+            if code == s.target_lang { s.target_lang = s.source_lang }
+            s.source_lang = code
+        }
+    }
+
+    func setTargetLang(_ code: String) {
+        update { s in
+            if code == s.source_lang { s.source_lang = s.target_lang }
+            s.target_lang = code
+        }
+    }
+
+    func swapLangs() {
+        update { s in
+            let a = s.source_lang
+            s.source_lang = s.target_lang
+            s.target_lang = a
+        }
+    }
+
+    func setVoice(_ voice: String) {
+        update { $0.voice = voice }
+    }
+
+    func selectMtModel(_ filename: String) {
+        update { $0.mt_model = filename }
+    }
+
+    // MARK: - Live mic
+
+    func startLive() {
+        guard !liveActive, !liveStarting else { return }
+        pinnedId = nil
+        liveStarting = true
+        MicCapture.requestAccess { [weak self] granted in
+            guard let self else { return }
+            guard granted else {
+                self.liveStarting = false
+                self.toast(.error, "Chưa được cấp quyền dùng micro. Mở System Settings → Privacy & Security → Microphone và bật cho Bamboo Live Translation.")
+                return
+            }
+            do {
+                try self.core.liveStart()
+            } catch {
+                self.liveStarting = false
+                self.toast(.error, error.localizedDescription)
+            }
+        }
+    }
+
+    func stopLive() {
+        mic.stop()
+        liveActive = false
+        liveLevel = 0
+        do {
+            try core.liveStop()
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
+    func toggleLive() {
+        if liveActive || liveStarting {
+            stopLive()
+        } else {
+            startLive()
+        }
+    }
+
+    // MARK: - Pipeline inputs
+
+    func submitFile(_ path: String) {
+        pinnedId = nil
+        do {
+            _ = try core.transcribeFile(path)
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
+    func pickFile() {
+        let panel = NSOpenPanel()
+        panel.title = "Chọn tệp âm thanh"
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.audio, .mpeg4Audio, .mpeg4Movie, .quickTimeMovie]
+        if panel.runModal() == .OK, let url = panel.url {
+            submitFile(url.path)
+        }
+    }
+
+    func submitSource(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        pinnedId = nil
+        do {
+            _ = try core.runTextSource(trimmed)
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
+    func submitTarget(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        pinnedId = nil
+        do {
+            _ = try core.runTextTarget(trimmed)
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
+    func deleteJob(_ id: String) {
+        if pinnedId == id { pinnedId = nil }
+        if player.playingJobId == id { player.stop() }
+        do {
+            try core.deleteJob(id)
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
+    func clearHistory() {
+        player.stop()
+        do {
+            try core.clearHistory()
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
+    func exportAudio(_ job: Job) {
+        guard let src = job.audio_path else { return }
+        let panel = NSSavePanel()
+        panel.title = "Lưu âm thanh"
+        panel.nameFieldStringValue = "bamboo-\(job.id).wav"
+        panel.allowedContentTypes = [.wav]
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        do {
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: src), to: dest)
+            toast(.success, "Đã lưu tệp WAV")
+        } catch {
+            toast(.error, "Không lưu được tệp: \(error.localizedDescription)")
+        }
+    }
+
+    func copyText(_ text: String, label: String) {
+        guard !text.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        toast(.success, "Đã sao chép \(label.lowercased())")
+    }
+
+    // MARK: - Drag & drop
+
+    func handleDrop(providers: [NSItemProvider]) -> Bool {
+        var handled = false
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            handled = true
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { [weak self] item, _ in
+                var url: URL?
+                if let data = item as? Data {
+                    url = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let u = item as? URL {
+                    url = u
+                }
+                if let url {
+                    DispatchQueue.main.async {
+                        self?.processDropped(urls: [url])
+                    }
+                }
+            }
+        }
+        return handled
+    }
+
+    func processDropped(urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if liveActive {
+            toast(.info, "Hãy dừng mic trước khi thả tệp âm thanh")
+            return
+        }
+        if let audio = urls.first(where: { Self.audioExtensions.contains($0.pathExtension.lowercased()) }) {
+            submitFile(audio.path)
+        } else {
+            toast(.error, "Chỉ hỗ trợ tệp âm thanh (wav, mp3, m4a, flac, ogg…)")
+        }
+    }
+
+    // MARK: - Models & downloads
+
+    func toggleDrawer(_ which: Drawer) {
+        if drawer == which {
+            drawer = nil
+            return
+        }
+        drawer = which
+        if which == .models {
+            refreshStatus()
+        }
+    }
+
+    func cancelDownload(_ id: String) {
+        do {
+            try core.cancelDownload(id)
+        } catch {
+            toast(.error, error.localizedDescription)
+        }
+    }
+
+    private func downloadAndWait(_ id: String, completion: @escaping (DownloadProgress) -> Void) {
+        waiters[id] = completion
+        do {
+            try core.downloadModel(id)
+        } catch {
+            if let waiter = waiters.removeValue(forKey: id) {
+                waiter(DownloadProgress(id: id, received_mb: 0, total_mb: 0, state: "error", error: error.localizedDescription))
+            }
+        }
+    }
+
+    func startDownload(_ id: String) {
+        downloadAndWait(id) { _ in }
+    }
+
+    func downloadMany(_ ids: [String]) {
+        guard !ids.isEmpty, !bulk.active else { return }
+        bulkCancel = false
+        bulk = BulkState(active: true, total: ids.count, done: 0, currentId: ids.first, failed: 0)
+        runBulkStep(ids, index: 0, failed: 0)
+    }
+
+    private func runBulkStep(_ ids: [String], index: Int, failed: Int) {
+        if bulkCancel || index >= ids.count {
+            bulk.active = false
+            bulk.currentId = nil
+            refreshMissing()
+            return
+        }
+        bulk.currentId = ids[index]
+        downloadAndWait(ids[index]) { [weak self] p in
+            guard let self else { return }
+            let f = failed + (p.state == "error" ? 1 : 0)
+            self.bulk.done = index + 1
+            self.bulk.failed = f
+            self.runBulkStep(ids, index: index + 1, failed: f)
+        }
+    }
+
+    func cancelBulk() {
+        bulkCancel = true
+    }
+
+    // MARK: - Toasts
+
+    func toast(_ kind: Toast.Kind, _ text: String) {
+        let t = Toast(kind: kind, text: text)
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            toasts.append(t)
+            if toasts.count > 4 {
+                toasts.removeFirst(toasts.count - 4)
+            }
+        }
+        let delay: TimeInterval = kind == .error ? 8.0 : 4.2
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                self.toasts.removeAll { $0.id == t.id }
+            }
+        }
+    }
+
+    func dismissToast(_ id: UUID) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            toasts.removeAll { $0.id == id }
+        }
+    }
+}
+
+// MARK: - Formatting helpers
+
+func formatTimeOfDay(_ ms: UInt64) -> String {
+    let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+    let f = DateFormatter()
+    let cal = Calendar.current
+    if cal.isDateInToday(date) {
+        f.dateFormat = "HH:mm"
+    } else {
+        f.dateFormat = "d/M HH:mm"
+    }
+    f.locale = Locale(identifier: "vi_VN")
+    return f.string(from: date)
+}
+
+func formatDuration(_ ms: Double) -> String {
+    let total = max(0, Int((ms / 1000.0).rounded()))
+    return String(format: "%d:%02d", total / 60, total % 60)
+}
+
+func formatMB(_ mb: Double) -> String {
+    if mb >= 1024 {
+        return String(format: "%.2f GB", mb / 1024.0)
+    }
+    if mb >= 100 {
+        return String(format: "%.0f MB", mb)
+    }
+    return String(format: "%.1f MB", mb)
+}

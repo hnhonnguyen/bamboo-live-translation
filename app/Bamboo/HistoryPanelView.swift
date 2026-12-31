@@ -1,0 +1,337 @@
+import SwiftUI
+
+struct HistoryPanelView: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var confirmClear = StateBox(false)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Palette.ink3)
+                    Text("Lịch sử")
+                        .font(uiFont(14, .semibold))
+                        .foregroundColor(Palette.ink)
+                    Text("\(model.jobs.count)")
+                        .font(uiFont(11.5, .semibold))
+                        .foregroundColor(Palette.ink3)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Color(hex: 0x1B2A22, opacity: 0.06))
+                        .clipShape(Capsule())
+                }
+                Spacer()
+                if !model.jobs.isEmpty {
+                    if confirmClear.value {
+                        Button("Xác nhận xoá?") {
+                            confirmClear.value = false
+                            model.clearHistory()
+                        }
+                        .font(uiFont(12.5, .semibold))
+                        .foregroundColor(Palette.red)
+                        .buttonStyle(.plain)
+                    } else {
+                        Button("Xoá hết") {
+                            confirmClear.value = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                                confirmClear.value = false
+                            }
+                        }
+                        .font(uiFont(12.5, .semibold))
+                        .foregroundColor(Palette.ink3)
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+
+            Rectangle().fill(Palette.line).frame(height: 1)
+
+            ScrollView {
+                LazyVStack(spacing: 3) {
+                    if model.liveActive {
+                        LiveHistoryRow(partial: model.livePartial)
+                    }
+                    if model.jobs.isEmpty && !model.liveActive {
+                        emptyState
+                    }
+                    ForEach(model.jobs) { job in
+                        HistoryRowView(job: job, selected: job.id == model.activeId)
+                            .onTapGesture {
+                                model.pinnedId = job.id
+                            }
+                    }
+                }
+                .padding(8)
+            }
+        }
+        .frame(width: 336)
+        .frame(maxHeight: .infinity)
+        .background(Color.white.opacity(0.74))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+        .shadow(color: Color(hex: 0x1B2A22, opacity: 0.07), radius: 12, x: 0, y: 6)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            BambooIllustration()
+                .frame(width: 120, height: 96)
+                .padding(.bottom, 6)
+            Text("Chưa có lượt dịch nào.")
+                .font(uiFont(13.5, .semibold))
+                .foregroundColor(Palette.ink2)
+            Text("Mỗi câu bạn nói, mỗi tệp hay văn bản gửi đi sẽ được lưu tại đây kèm đủ 3 bước.")
+                .font(uiFont(12))
+                .lineSpacing(2.5)
+                .foregroundColor(Palette.ink3)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 230)
+        }
+        .padding(.top, 30)
+        .padding(.bottom, 26)
+        .padding(.horizontal, 12)
+    }
+}
+
+/// Small decorative bamboo drawing for the empty history state.
+struct BambooIllustration: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width
+            let h = size.height
+            // ground
+            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.18, y: h * 0.86, width: w * 0.64, height: h * 0.1)), with: .color(Color(hex: 0xE3DED0)))
+            let stalks: [(CGFloat, CGFloat, CGFloat, CGFloat, UInt32)] = [
+                (0.33, 0.085, 0.24, 0.86, 0xCFE5C2),
+                (0.50, 0.095, 0.12, 0.86, 0xB7D9A4),
+                (0.68, 0.085, 0.32, 0.86, 0xCFE5C2),
+            ]
+            for (cx, sw, top, bottom, color) in stalks {
+                let rect = CGRect(x: w * (cx - sw / 2), y: h * top, width: w * sw, height: h * (bottom - top))
+                ctx.fill(Path(roundedRect: rect, cornerRadius: w * sw * 0.5), with: .color(Color(hex: color)))
+                // nodes
+                var y = h * top + h * 0.16
+                var i = 0
+                while y < h * bottom - h * 0.08 {
+                    let nr = CGRect(x: w * (cx - sw / 2 - 0.012), y: y, width: w * (sw + 0.024), height: h * 0.032)
+                    ctx.fill(Path(roundedRect: nr, cornerRadius: h * 0.016), with: .color(Color(hex: 0x7FAE72)))
+                    y += h * (0.17 + (i % 2 == 0 ? 0 : 0.025))
+                    i += 1
+                }
+            }
+            // leaves
+            func leaf(_ x: CGFloat, _ y: CGFloat, _ len: CGFloat, _ angle: CGFloat, _ width: CGFloat, _ color: UInt32) {
+                let origin = CGPoint(x: w * x, y: h * y)
+                var p = Path()
+                let steps = 16
+                var pts: [CGPoint] = []
+                for i in 0...steps {
+                    let t = CGFloat(i) / CGFloat(steps)
+                    let ww = sin(.pi * t) * width
+                    let px = origin.x + cos(angle) * len * w - sin(angle) * ww * w
+                    let py = origin.y + sin(angle) * len * h + cos(angle) * ww * h
+                    pts.append(CGPoint(x: px, y: py))
+                }
+                for i in stride(from: steps, through: 0, by: -1) {
+                    let t = CGFloat(i) / CGFloat(steps)
+                    let ww = sin(.pi * t) * width
+                    let px = origin.x + cos(angle) * len * w + sin(angle) * ww * w
+                    let py = origin.y + sin(angle) * len * h - cos(angle) * ww * h
+                    pts.append(CGPoint(x: px, y: py))
+                }
+                p.addLines(pts)
+                p.closeSubpath()
+                ctx.fill(p, with: .color(Color(hex: color)))
+            }
+            leaf(0.50, 0.12, 0.34, -2.45, 0.085, 0x9CCC86)
+            leaf(0.505, 0.12, 0.30, -0.65, 0.08, 0x7FBF6B)
+            leaf(0.33, 0.235, 0.26, -2.6, 0.07, 0x9CCC86)
+            leaf(0.68, 0.315, 0.24, -0.45, 0.07, 0x7FBF6B)
+        }
+    }
+}
+
+struct LiveHistoryRow: View {
+    let partial: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Palette.red)
+                .frame(width: 30, height: 30)
+                .background(Color(hex: 0xFBE0D9))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(partial.isEmpty ? "Đang nghe…" : partial)
+                    .font(partial.isEmpty ? uiFont(13.5, .semibold) : serifFont(14.5))
+                    .italic(partial.isEmpty ? false : true)
+                    .lineSpacing(3)
+                    .foregroundColor(partial.isEmpty ? Palette.ink : Palette.ink2)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Phiên trực tiếp · câu sẽ tự chốt khi ngắt hơi")
+                    .font(uiFont(12))
+                    .foregroundColor(Palette.ink3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color(hex: 0xFFF7F4))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(hex: 0xF3D6CE), lineWidth: 1))
+    }
+}
+
+struct HistoryRowView: View {
+    @EnvironmentObject var model: AppModel
+    let job: Job
+    let selected: Bool
+    @StateObject private var hovering = StateBox(false)
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: iconName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(iconColor)
+                .frame(width: 30, height: 30)
+                .background(iconBg)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(uiFont(13.5, .semibold))
+                    .foregroundColor(Palette.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if !subtitleText.isEmpty {
+                    Text(subtitleText)
+                        .font(uiFont(12.5))
+                        .foregroundColor(job.mt.status == .error ? Palette.red : Palette.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                HStack(spacing: 8) {
+                    Text("\(job.src_lang) → \(job.tgt_lang)")
+                        .font(uiFont(10.5, .medium))
+                        .tracking(0.3)
+                        .foregroundColor(Palette.ink3)
+                    Text(formatTimeOfDay(job.created_at))
+                        .font(uiFont(10.5, .medium))
+                        .foregroundColor(Palette.ink3)
+                    Spacer(minLength: 0)
+                    statusDots
+                }
+                .padding(.top, 3)
+            }
+
+            if hovering.value {
+                Button {
+                    model.deleteJob(job.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(hovering.value ? Palette.red : Palette.ink3)
+                        .frame(width: 24, height: 24)
+                        .background(Color(hex: 0xFBE9E4))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help("Xoá")
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? Color.white : (hovering.value ? Color.white.opacity(0.85) : Color.clear))
+        )
+        .overlay(alignment: .leading) {
+            if selected {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Palette.green2)
+                    .frame(width: 3, height: 28)
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(selected ? Palette.line2 : Color.clear, lineWidth: 1)
+        )
+        .shadow(color: selected ? Color(hex: 0x1B2A22, opacity: 0.10) : .clear, radius: 5, x: 0, y: 2)
+        .contentShape(Rectangle())
+        .onHover { hovering.value = $0 }
+    }
+
+    private var iconName: String {
+        switch job.source {
+        case "mic": return "mic.fill"
+        case "file": return "waveform"
+        default: return "paperplane.fill"
+        }
+    }
+
+    private var iconColor: Color {
+        switch job.source {
+        case "mic": return Palette.greenDeep
+        case "file": return Palette.blue
+        default: return Palette.amber
+        }
+    }
+
+    private var iconBg: Color {
+        switch job.source {
+        case "mic": return Palette.greenSoft
+        case "file": return Palette.blueSoft
+        default: return Palette.amberSoft
+        }
+    }
+
+    private var titleText: String {
+        if job.input_step == 3 { return job.mt.text.isEmpty ? "Văn bản đích" : job.mt.text }
+        if !job.asr.text.isEmpty { return job.asr.text }
+        if job.asr.status == .error { return "Không nhận dạng được" }
+        if job.asr.status == .running { return "Đang nhận dạng…" }
+        return job.source_label
+    }
+
+    private var subtitleText: String {
+        if job.input_step == 3 { return "Đọc trực tiếp văn bản đích" }
+        if !job.mt.text.isEmpty { return job.mt.text }
+        if job.mt.status == .error { return job.mt.error ?? "Lỗi dịch" }
+        if job.mt.status == .running { return "Đang dịch…" }
+        if job.mt.status == .pending { return "Chờ dịch…" }
+        return ""
+    }
+
+    private var statusDots: some View {
+        HStack(spacing: 4) {
+            dot(job.asr.status)
+            dot(job.mt.status)
+            dot(job.tts.status)
+        }
+    }
+
+    private func dot(_ s: StepStatus) -> some View {
+        Circle()
+            .fill(color(for: s))
+            .frame(width: 6, height: 6)
+    }
+
+    private func color(for s: StepStatus) -> Color {
+        switch s {
+        case .done: return Palette.green2
+        case .input: return Color(hex: 0x5A8FCA)
+        case .running, .pending: return Color(hex: 0xE0A33A)
+        case .error: return Color(hex: 0xD85745)
+        case .skipped: return Color(hex: 0xD8D3C5)
+        }
+    }
+}

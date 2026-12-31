@@ -1,0 +1,141 @@
+# Bamboo Live Translation
+
+Dịch trực tiếp on-device trên macOS: **TinyASR** (Telegram) → **Hy-MT2** (Tencent, chạy bằng llama.cpp Metal) → **VietTiny-TTS**.
+App **SwiftUI** native, lõi **Rust**, một binary duy nhất — không WebView, không cloud, không gửi dữ liệu ra ngoài.
+
+```
+┌─────────────────────────── Bamboo Live Translation.app (SwiftUI) ───────────────────────────┐
+│  TopBar · 3 thẻ pipeline (STT → Dịch → Đọc) · Lịch sử · Models · Cài đặt · Toasts            │
+│  AVAudioEngine (mic → 16 kHz)        AVAudioPlayer (nghe lại WAV 24 kHz)                     │
+└───────────────────────────────▲───────────────────────────────┬──────────────────────────────┘
+                   JSON events  │                               │  C ABI (bamboo.h)
+┌───────────────────────────────┴───────────────────────────────▼──────────────────────────────┐
+│ crates/bamboo-ffi  (libbamboo_ffi.a, link tĩnh)                                               │
+│  state (settings/history/jobs) · pipeline (threads) · live session · downloads (curl)       │
+└───────┬───────────────────────────────┬────────────────────────────────┬─────────────────────┘
+        ▼                               ▼                                ▼
+  TinyASR (vendor, Rust)         Hy-MT2 GGUF (llama-cpp-2, Metal)   VietTiny-TTS (ONNX + QuickJS)
+  streaming + VAD + EOU          streaming token                    streaming chunk 24 kHz
+```
+
+## Tính năng
+
+- **Một pipeline 3 bước, nhập được ở bất kỳ bước nào** — mỗi lượt đều có đủ 3 đầu ra (bản phiên âm / bản dịch / âm thanh) và được lưu vào Lịch sử kèm WAV:
+  1. **Mic trực tiếp** — chữ hiện realtime, câu tự chốt theo VAD + end-of-turn của TinyASR, tự động dịch và đọc thành tiếng.
+  2. **Tệp âm thanh** — chọn hoặc kéo thả `wav / mp3 / m4a / aac / flac / ogg / aiff` vào cửa sổ.
+  3. **Văn bản nguồn (bước 2)** — bỏ qua STT, dùng nguyên văn làm bản gốc rồi dịch + đọc.
+  4. **Văn bản đích (bước 3)** — chỉ chạy TTS, đọc thẳng văn bản người dùng gõ.
+- **38 ngôn ngữ** của Hy-MT2. Tiếng Việt / tiếng Anh đọc bằng **VietTiny-TTS** (24 giọng ba miền, stream từng khúc); ngôn ngữ đích khác dùng giọng hệ thống macOS (`say`) nếu máy đã cài giọng đó, nếu không bản dịch vẫn hiển thị đầy đủ.
+- **38 gói nhận dạng TinyASR** tải ngay trong app (bản cài sẵn: `vi` và `en-es-it-pt`), kèm Silero VAD, TinyPar (chia đoạn) và TinyLID.
+- **Quản lý model trong app**: tải có thanh tiến độ (resume bằng `curl -C -`), huỷ giữa chừng, chọn model dịch (Q4_K_M / Q6_K / Q8_0 hoặc tệp `.gguf` tự thả vào `models/mt/`).
+- Lịch sử + cài đặt lưu tại `~/Library/Application Support/com.bamboo.livetranslation`.
+
+## Yêu cầu
+
+- macOS 14+ trên Apple Silicon (đã test trên M1 Pro 16 GB, macOS 26.7).
+- Command Line Tools (`swiftc` 6.x, `clang`) — **không cần cài Xcode**. (App tránh macro `@State` của SwiftUI vì plugin `SwiftUIMacros` chỉ đi kèm Xcode; view dùng `StateBox` nhỏ gọn thay thế.)
+- Rust stable (đã test 1.99), `cmake` (`brew install cmake`) để build llama.cpp, `curl`.
+- Model thiết yếu ~1.2 GB; RAM lúc chạy ~1.5–2 GB.
+
+## Build & chạy
+
+```bash
+make models     # tuỳ chọn: tải sẵn model thiết yếu (hoặc bấm “Tải gói thiết yếu” trong app)
+make app        # build release → build/Bamboo Live Translation.app
+make run        # build + mở app
+make dmg        # build + đóng gói build/Bamboo Live Translation.dmg
+make test       # unit test của lõi Rust
+```
+
+Lần đầu bấm **“Nói vào mic”**, macOS sẽ hỏi quyền micro. App hiện được ký ad-hoc: mỗi lần build lại, chữ ký thay đổi nên macOS có thể hỏi lại quyền; bản phát hành thật nên ký Developer ID + notarize.
+
+### Dùng app
+
+| Thao tác | Cách làm |
+|---|---|
+| Dịch trực tiếp | **Nói vào mic** (⌘⇧M) → nói → ngắt hơi để chốt câu; bấm **Dừng mic** để kết thúc (câu đang dở cũng được chốt) |
+| Dịch tệp âm thanh | **Tệp âm thanh** (⌘O) hoặc kéo thả tệp vào cửa sổ |
+| Nhập ở bước 2 | Gõ vào ô cuối thẻ **Dịch** → Enter |
+| Nhập ở bước 3 | Gõ vào ô cuối thẻ **Đọc thành tiếng** → Enter |
+| Nghe lại / lưu WAV | Nút phát trên thẻ 3, nút tải xuống bên cạnh |
+| Models | Nút **Models** hoặc ⌘⇧B |
+| Cài đặt | Nút bánh răng hoặc ⌘, |
+| Đổi chiều dịch | Nút ⇄ giữa hai bộ chọn ngôn ngữ |
+
+Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyASR `vi`, `en-es-it-pt` + VAD/TinyPar/TinyLID + VietTiny-TTS và 24 giọng. Có thể tải thêm bất kỳ gói ngôn ngữ nào (35–38 MB/gói) hoặc thả `.gguf` khác vào `models/mt/`.
+
+### Dữ liệu
+
+```
+~/Library/Application Support/com.bamboo.livetranslation/
+  settings.json          # ngôn ngữ, giọng, chế độ đọc, beam, temperature…
+  history.json           # 300 lượt gần nhất
+  audio/<job-id>.wav     # âm thanh từng lượt (24 kHz mono)
+  models/
+    mt/Hy-MT2-1.8B-Q4_K_M.gguf
+    asr/{vi,en-es-it-pt,…}.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz, tinylid.bin.gz
+    tts/…                # VietTiny ONNX, g2p.js + lexicon, 24 giọng
+```
+
+Đặt biến môi trường `BAMBOO_DATA_DIR` để dùng thư mục dữ liệu khác (hữu ích khi test).
+
+## Kiến trúc mã nguồn
+
+```
+app/Bamboo/            SwiftUI app (BambooApp, AppModel, RustCore, AudioEngine, các View)
+app/Resources/         icon, logo
+crates/bamboo-core/    engine thuần: asr.rs, mt.rs, tts.rs, audio.rs, langs.rs, paths.rs
+crates/bamboo-ffi/     C ABI (include/bamboo.h), state.rs, pipeline.rs, live.rs, downloads.rs, api.rs
+crates/bamboo-cli/     CLI thử engine & pipeline
+vendor/tinyasr/        TinyASR upstream (Apache-2.0) — bỏ [profile] để hết cảnh báo workspace
+vendor/viettiny/       VietTiny Rust port (Apache-2.0), sửa nhỏ: buộc ONNX Runtime dùng CPU EP
+scripts/               build-app.sh · build-dmg.sh · fetch-models.sh · make_icon.py
+```
+
+- **Rust → Swift**: `crates/bamboo-ffi/include/bamboo.h`. Hàm trả `char*` JSON `{"ok":true,"data":…}` (hoặc `{"ok":false,"error":…}`), giải phóng bằng `bamboo_string_free`. Sự kiện bất đồng bộ đẩy qua callback `bamboo_event_fn` dạng `{"event":"…","payload":{…}}` (`job-update`, `job-remove`, `history-cleared`, `settings`, `models-changed`, `download-progress`, `live-state`, `live-update`) — Swift decode và dispatch lên main thread.
+- **Pipeline** (`bamboo-ffi/src/pipeline.rs`): mỗi job là một `Job` gồm 3 `StepView` + `TtsView` + `audio_path`. Dịch tuần tự qua một llama context (Mutex), văn bản dài được chia theo đoạn/câu (≤900 ký tự). TTS chạy trên worker thread riêng (QuickJS + ONNX session không `Send`). Khi TTS xong, `job-update` cuối chứa `audio_path`; Swift tự phát nếu `auto_speak` bật (hoặc job từ bước 3).
+- **Mic live**: AVAudioEngine tap → AVAudioConverter về 16 kHz mono float32 → `bamboo_live_push` (channel có giới hạn, không bao giờ block audio thread) → luồng `bamboo-live` chạy `tinyasr::Session`; mỗi `Commit` tạo job và spawn dịch + đọc.
+- **Vì sao không dùng Tauri/React?** Ban đầu dự án thử Tauri + React; sau khi chuyển sang yêu cầu SwiftUI, phần web được bỏ, còn lõi Rust giữ nguyên và được đóng gói lại thành static lib cho Swift.
+- **Ghi chú kỹ thuật**:
+  - VietTiny chạy ONNX Runtime với `AutoDevicePolicy::PreferCPU` + CPU EP; mặc định ONNX Runtime trên macOS tự chọn CoreML EP và lỗi với đồ thị int8/dynamic-shape của VietTiny.
+  - `crates/bamboo-cli/build.rs` link `libclang_rt.osx.a` vì ONNX Runtime tĩnh (CoreML EP) cần `___isPlatformVersionAtLeast` mà link kiểu Rust không kéo vào; app Swift nhận sẵn qua `swiftc`.
+  - llama.cpp được im log (`LlamaBackend::void_logs`) để không rác stderr.
+
+## CLI phát triển
+
+```bash
+cargo build --release -p bamboo-cli
+CLI=./target/release/bamboo-cli
+
+$CLI models                        # trạng thái model
+$CLI tts "Xin chào các bạn" --voice hai_dang --out out.wav
+$CLI asr out.wav --pack vi --lang vi
+$CLI mt "Hôm nay trời đẹp quá." --to en
+$CLI pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
+$CLI live-sim out.wav --pack vi --lang vi   # phát lại WAV theo thời gian thực qua TinyASR streaming
+```
+
+Đo trên M1 Pro (bản release): STT 3.77 s audio ≈ 0.21 s; dịch câu ngắn ≈ 0.45 s (gồm nạp model lần đầu); TTS 4.8 s audio ≈ 0.7 s.
+
+## Model & giấy phép
+
+| Thành phần | Nguồn | Giấy phép |
+|---|---|---|
+| TinyASR (mô hình + code Rust) | github.com/dkaraush/tinyasr · TelegramMessenger/TinyASR | Apache-2.0 |
+| Hy-MT2-1.8B GGUF | tencent/Hy-MT2-1.8B-GGUF | Apache-2.0 (theo model card) |
+| VietTiny-TTS (ONNX, giọng, G2P) | quzanh1130/VietTiny-TTS | Apache-2.0 |
+| llama.cpp (qua crate `llama-cpp-2`) | ggml-org/llama.cpp | MIT |
+| ONNX Runtime (qua crate `ort`) | microsoft/onnxruntime | MIT |
+| QuickJS (qua crate `rquickjs`) | quickjs-ng | MIT |
+| Symphonia | pdeljanov/Symphonia | MPL-2.0 |
+
+Ghi công: TinyASR (Dmytro Karaush / Telegram), HY-MT2 (Tencent Hunyuan), VietTiny-TTS (quzanh1130).
+
+## Giới hạn đã biết
+
+- TTS tiếng Việt/Anh dùng VietTiny; ngôn ngữ đích khác dùng `say` của macOS nếu có giọng, nếu không chỉ xuất chữ.
+- ASR cần gói TinyASR cho ngôn ngữ nguồn. Filipino, Tây Tạng, Duy Ngô Nhĩ (có trong Hy-MT2) chưa có gói TinyASR → chỉ nhập văn bản. Tiếng Anh nằm trong gói `en-es-it-pt`.
+- Chưa có "tự nhận diện ngôn ngữ nói" trong UI (TinyLID đã có trong core + model manager); ngôn ngữ nguồn chọn tay.
+- Văn bản dài dịch tuần tự theo đoạn/câu; mỗi đoạn giới hạn 4096 token ngữ cảnh.
+- Live: câu chốt theo end-of-turn của TinyASR; nói liên tục không ngắt hơi thì câu được chốt khi bấm Dừng mic (hoặc khi TinyASR tự cắt ~20 s).
+- Phân phối: chưa ký Developer ID/notarize; quyền micro có thể bị hỏi lại sau mỗi lần build lại (chữ ký ad-hoc đổi).
