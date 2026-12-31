@@ -59,7 +59,7 @@ cask "${CASK_NAME}" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Bamboo Live Translation.app"
 
@@ -87,7 +87,7 @@ echo "==> Publishing release v${VERSION}"
 if gh release view "v${VERSION}" -R "$TAP_REPO" >/dev/null 2>&1; then
   gh release upload "v${VERSION}" "$DMG" -R "$TAP_REPO" --clobber
 else
-  NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew install --cask %s\n```' "$VERSION" "$TAP_REF" "$CASK_NAME")"
+  NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew trust %s\nbrew install --cask %s\n```' "$VERSION" "$TAP_REF" "$TAP_REF" "$CASK_NAME")"
   gh release create "v${VERSION}" "$DMG" -R "$TAP_REPO" --title "Bamboo Live Translation v${VERSION}" --notes "$NOTES"
 fi
 

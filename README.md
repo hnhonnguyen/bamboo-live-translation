@@ -53,8 +53,11 @@ App **SwiftUI** native với giao diện **Apple Liquid Glass** (macOS 26; tự 
 
 ```bash
 brew tap hnhonnguyen/bamboo
+brew trust hnhonnguyen/bamboo
 brew install --cask bamboo-live-translation
 ```
+
+Homebrew mới yêu cầu `brew trust` với tap bên thứ ba trước khi cài.
 
 Bản phát hành DMG được đăng trong repo tap công khai `hnhonnguyen/homebrew-bamboo` (mã nguồn vẫn có thể để repo riêng tư). Sau khi cài, mở **Bamboo Live Translation** trong `/Applications`; nâng cấp bằng `brew upgrade --cask bamboo-live-translation`.
 
