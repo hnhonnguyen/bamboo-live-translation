@@ -61,6 +61,25 @@ Homebrew mới yêu cầu `brew trust` với tap bên thứ ba trước khi cài
 
 Bản phát hành DMG được đăng trong repo tap công khai `hnhonnguyen/homebrew-bamboo` (mã nguồn vẫn có thể để repo riêng tư). Sau khi cài, mở **Bamboo Live Translation** trong `/Applications`; nâng cấp bằng `brew upgrade --cask bamboo-live-translation`.
 
+### Lần đầu mở app trên macOS (Gatekeeper)
+
+Bản phát hành hiện được ký **ad-hoc** (chưa notarize bằng Apple Developer ID), nên macOS có thể chặn lần mở đầu tiên với thông báo *“Apple could not verify…”* hoặc *“is damaged”*. Đây là cảnh báo Gatekeeper, không phải app lỗi. Chọn một trong hai cách:
+
+**Cách 1 — Qua System Settings (khuyến nghị, macOS 15/26)**
+1. Bấm mở **Bamboo Live Translation** một lần để macOS hiện cảnh báo, rồi đóng cảnh báo.
+2. Mở **System Settings → Privacy & Security**, cuộn xuống mục **Security**.
+3. Bấm **Open Anyway**, nhập mật khẩu / Touch ID rồi bấm **Open**.
+4. Với macOS 14 (Sonoma): chuột phải (right-click) file app → **Open** → **Open**; hoặc làm theo bước 2–3.
+
+**Cách 2 — Xoá cờ quarantine bằng Terminal**
+```bash
+xattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"
+open "/Applications/Bamboo Live Translation.app"
+```
+Chỉ dùng cách 2 với bản tải từ tap chính thức `hnhonnguyen/bamboo`; lệnh này bỏ qua bước kiểm tra của Gatekeeper.
+
+Sau khi mở được app, macOS sẽ hỏi quyền **Microphone** khi bấm *Nói vào mic* và quyền **System Audio Recording** khi bấm *Bắt đầu nghe* với nguồn âm thanh máy — bật trong **System Settings → Privacy & Security**. Khi có Apple Developer ID, bản phát hành có thể được ký + notarize để không cần bước này.
+
 ## Build & chạy
 
 ```bash

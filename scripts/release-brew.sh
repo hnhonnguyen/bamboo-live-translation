@@ -63,6 +63,15 @@ cask "${CASK_NAME}" do
 
   app "Bamboo Live Translation.app"
 
+  caveats <<~EOS
+    Bamboo Live Translation is ad-hoc signed (not notarized by Apple).
+    If macOS blocks the first launch:
+      1. Try opening the app once.
+      2. Open System Settings -> Privacy & Security and click "Open Anyway".
+    Or clear the quarantine flag from Terminal:
+      xattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"
+  EOS
+
   zap trash: [
     "~/Library/Application Support/com.bamboo.livetranslation",
     "~/Library/Caches/com.bamboo.livetranslation",
@@ -84,7 +93,7 @@ fi
 
 # Publish the DMG asset in the public tap repo release (source repo can stay private).
 echo "==> Publishing release v${VERSION}"
-NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew trust %s\nbrew install --cask %s\n```' "$VERSION" "$TAP_REF" "$TAP_REF" "$CASK_NAME")"
+NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew trust %s\nbrew install --cask %s\n```\n\nFirst launch (ad-hoc signed, not notarized):\n\nIf macOS blocks the app, open System Settings -> Privacy & Security -> Open Anyway.\nOr remove the quarantine flag:\n\n```bash\nxattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"\n```' "$VERSION" "$TAP_REF" "$TAP_REF" "$CASK_NAME")"
 if gh release view "v${VERSION}" -R "$TAP_REPO" >/dev/null 2>&1; then
   gh release upload "v${VERSION}" "$DMG" -R "$TAP_REPO" --clobber
   gh release edit "v${VERSION}" -R "$TAP_REPO" --notes "$NOTES" >/dev/null
