@@ -27,6 +27,7 @@ for f in vi.tzf.gz en-es-it-pt.tzf.gz silero_vad.onnx.gz tinypar.tpar.gz tinylid
 done
 
 echo "==> Giọng đọc: VietTiny-TTS + 24 giọng"
+GH_RAW="https://raw.githubusercontent.com/quzanh1130/VietTiny-TTS/main"
 for f in \
   models/viettiny/viettiny_int8.onnx \
   models/viettiny/viettiny_rhythm.onnx \
@@ -35,13 +36,13 @@ for f in \
   web/lexicon.txt.gz \
   web/letters.onnx \
   examples/native/bridge.js; do
-  dl "$HF/quzanh1130/VietTiny-TTS/resolve/main/$f?download=true" "$M/tts/$f"
+  dl "$GH_RAW/$f" "$M/tts/$f"
 done
 
 VOICES="truc_ly ngoc_huyen hai_dang adam_bua thien_minh mai_anh thien_tam_duc minh_duc pham_tuyen xuan_vinh thanh_binh ngoc_linh doan_trang quynh_anh quoc_tuan quang_son ngoc_tran thai_son thuc_doan thuy_dung minh_triet my_duyen duc_tri kim_thanh"
 for v in $VOICES; do
-  dl "$HF/quzanh1130/VietTiny-TTS/resolve/main/models/viettiny/voices/$v.bin?download=true" "$M/tts/models/viettiny/voices/$v.bin"
-  dl "$HF/quzanh1130/VietTiny-TTS/resolve/main/models/viettiny/voices/en/$v.bin?download=true" "$M/tts/models/viettiny/voices/en/$v.bin"
+  dl "$GH_RAW/models/viettiny/voices/$v.bin" "$M/tts/models/viettiny/voices/$v.bin"
+  dl "$GH_RAW/models/viettiny/voices/en/$v.bin" "$M/tts/models/viettiny/voices/en/$v.bin"
 done
 
 echo "Xong. Model nằm tại: $M"

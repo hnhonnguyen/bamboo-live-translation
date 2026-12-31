@@ -214,7 +214,7 @@ pub fn tts_files() -> Vec<(&'static str, &'static str, &'static str)> {
 }
 
 pub fn tts_url(rel_path: &str) -> String {
-    format!("{HF}/quzanh1130/VietTiny-TTS/resolve/main/{rel_path}?download=true")
+    format!("https://raw.githubusercontent.com/quzanh1130/VietTiny-TTS/main/{rel_path}")
 }
 
 /// One downloadable file entry for the model manager.
