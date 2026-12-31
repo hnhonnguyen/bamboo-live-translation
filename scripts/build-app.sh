@@ -35,7 +35,7 @@ swiftc \
   -import-objc-header "$ROOT/app/Bamboo/Bamboo-Bridging-Header.h" \
   -I "$ROOT/crates/bamboo-ffi/include" \
   "$ROOT"/app/Bamboo/*.swift \
-  -L "$TARGET_DIR" -lbamboo_ffi \
+  "$TARGET_DIR/libbamboo_ffi.a" \
   -lc++ \
   -framework Foundation -framework CoreFoundation -framework CoreML -framework Metal -framework MetalKit -framework Accelerate \
   -framework SwiftUI -framework AppKit -framework AVFoundation -framework Combine -framework UniformTypeIdentifiers \

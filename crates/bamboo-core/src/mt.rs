@@ -18,6 +18,12 @@ fn backend() -> Result<&'static LlamaBackend> {
     if let Some(b) = BACKEND.get() {
         return Ok(b);
     }
+    // llama.cpp's Metal residency-set collection has a process-exit destructor that asserts if
+    // any residency set is still registered when the app quits (macOS 15+). Disable it here;
+    // the official GGML_METAL_NO_RESIDENCY switch avoids the abort and leaves translation intact.
+    if std::env::var_os("GGML_METAL_NO_RESIDENCY").is_none() {
+        std::env::set_var("GGML_METAL_NO_RESIDENCY", "1");
+    }
     match LlamaBackend::init() {
         Ok(mut b) => {
             // Keep llama.cpp's stderr chatter out of the app / CLI output.
