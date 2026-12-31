@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/License-MIT-16375C?style=flat-square" alt="MIT">
 </p>
 
-![Bamboo Live Translation interface](docs/screenshot.png)
+![Bamboo Live Translation interface](docs/screenshot.en.png)
 
 ## Overview
 
@@ -93,7 +93,7 @@ The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend 
 
 ## Architecture
 
-![Bamboo Live Translation architecture](docs/architecture.png)
+![Bamboo Live Translation architecture](docs/architecture.en.png)
 
 | Component | Role |
 |---|---|
