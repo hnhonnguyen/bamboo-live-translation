@@ -4,7 +4,7 @@ import SwiftUI
 
 struct StageHeaderView: View {
     @EnvironmentObject var model: AppModel
-    let step: Int
+    var icon: String = "waveform"
     let title: String
     let subtitle: String
     var copyText: String = ""
@@ -12,8 +12,8 @@ struct StageHeaderView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Text("\(step)")
-                .font(uiFont(13, .bold))
+            Image(systemName: icon)
+                .font(.system(size: 12.5, weight: .semibold))
                 .foregroundColor(Palette.greenDeep)
                 .frame(width: 26, height: 26)
                 .background(Palette.greenSoft)
@@ -542,5 +542,54 @@ struct SessionTranslationLine: View {
                 .foregroundColor(Palette.ink3)
         }
         .frame(height: 24)
+    }
+}
+
+// MARK: - Playback speed control (step 3)
+
+/// Speed of the synthesized speech; applies immediately, even to the sentence currently being read.
+struct SpeedControlView: View {
+    @EnvironmentObject var model: AppModel
+    private let options: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("TỐC ĐỘ")
+                .font(uiFont(11, .bold))
+                .tracking(0.7)
+                .foregroundColor(Palette.ink3)
+            ForEach(options, id: \.self) { v in
+                Button {
+                    model.update { $0.tts_speed = v }
+                } label: {
+                    Text(label(v))
+                        .font(uiFont(11.5, .semibold))
+                        .foregroundColor(selected(v) ? Palette.greenDeep : Palette.ink2)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(selected(v) ? Palette.greenSoft : Color(hex: 0xFBFAF5))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().strokeBorder(selected(v) ? Palette.greenBorder : Palette.line, lineWidth: 1))
+                }
+                .buttonStyle(PressableStyle())
+            }
+            Spacer(minLength: 0)
+        }
+        .help("Tốc độ đọc của giọng TTS (0.75×–2×) — đổi được ngay cả khi đang phát, áp dụng cho cả hàng đợi")
+    }
+
+    private func selected(_ v: Double) -> Bool {
+        abs(model.settings.tts_speed - v) < 0.06
+    }
+
+    private func label(_ v: Double) -> String {
+        switch v {
+        case 0.75: return "0.75×"
+        case 1.0: return "1×"
+        case 1.25: return "1.25×"
+        case 1.5: return "1.5×"
+        case 2.0: return "2×"
+        default: return String(format: "%.2f×", v)
+        }
     }
 }

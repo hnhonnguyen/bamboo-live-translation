@@ -34,7 +34,7 @@ struct SettingsDrawerView: View {
 
     private var ttsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DrawerSectionTitle(title: "Đọc thành tiếng", detail: "Bước 3")
+            DrawerSectionTitle(title: "Đọc thành tiếng", detail: "VietTiny · macOS say")
                 .padding(.bottom, 2)
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
@@ -57,10 +57,10 @@ struct SettingsDrawerView: View {
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Bật bước 3 (TTS)")
+                    Text("Bật đọc thành tiếng (TTS)")
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
-                    Text("Tắt để chỉ dùng STT + dịch, tiết kiệm CPU.")
+                    Text("Tắt để chỉ dùng nhận dạng + dịch, tiết kiệm CPU.")
                         .font(uiFont(12))
                         .lineSpacing(2)
                         .foregroundColor(Palette.ink3)

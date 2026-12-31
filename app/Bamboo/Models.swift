@@ -152,6 +152,8 @@ struct Settings: Codable, Equatable {
     var live_beam: Int
     var mt_temperature: Double
     var max_new_tokens: Int
+    /// Playback speed of the synthesized speech (0.5 – 2.0, 1.0 = normal).
+    var tts_speed: Double
 
     static let `default` = Settings(
         source_lang: "vi",
@@ -162,7 +164,8 @@ struct Settings: Codable, Equatable {
         tts_enabled: true,
         live_beam: 4,
         mt_temperature: 0.7,
-        max_new_tokens: 2048
+        max_new_tokens: 2048,
+        tts_speed: 1.0
     )
 }
 

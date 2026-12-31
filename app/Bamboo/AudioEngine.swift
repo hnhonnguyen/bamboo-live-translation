@@ -100,72 +100,190 @@ final class MicCapture {
     }
 }
 
-/// Plays synthesized WAV files (24 kHz mono, or anything AVAudioPlayer supports) with progress reporting.
+/// One item of the playback queue.
+struct PlaybackItem: Equatable {
+    let id: String
+    let url: URL
+    let startMs: Double
+    /// End of this item inside the file (0 = until the end of the file).
+    let endMs: Double
+    let label: String?
+}
+
+/// Plays WAV files with a FIFO queue. Live TTS sentences are enqueued as they are synthesized, so every
+/// sentence is read aloud completely and in order — a new sentence never cuts off the one being spoken.
 final class AudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var playingJobId: String?
+    @Published var playingLabel: String?
+    /// Position inside the current queue item (ms) and that item's length.
     @Published var positionMs: Double = 0
     @Published var durationMs: Double = 0
+    /// Absolute position inside the file of the current item (session progress bar).
+    @Published var filePositionMs: Double = 0
+    /// Items still waiting behind the current one.
+    @Published var queuedCount: Int = 0
     @Published var lastError: String?
 
     private var player: AVAudioPlayer?
     private var timer: Timer?
+    private var queue: [PlaybackItem] = []
+    private var current: PlaybackItem?
+    private var activeEndMs: Double = 0
+    /// Playback speed (0.5 – 2.0). Changing it takes effect immediately, even mid-sentence.
+    private(set) var rate: Float = 1.0
 
-    /// Plays `url`; `startMs` lets a growing session file resume at the newly appended sentence.
+    func setRate(_ newRate: Float) {
+        let clamped = min(2.0, max(0.5, newRate))
+        rate = clamped
+        player?.rate = clamped
+    }
+
+    /// Manual playback (play button / auto-play of a standalone job): clears any queued sentences.
     func play(url: URL, jobId: String, startMs: Double = 0) {
-        stop()
+        clearQueueAndStopPlayer()
+        current = PlaybackItem(id: jobId, url: url, startMs: startMs, endMs: 0, label: nil)
+        startCurrent()
+    }
+
+    /// Queue a file segment for ordered playback (live session sentences). Duplicate (id, startMs) are ignored,
+    /// so re-emitted job updates never enqueue the same sentence twice.
+    func enqueue(id: String, url: URL, startMs: Double, endMs: Double, label: String? = nil) {
+        if let cur = current, cur.id == id, abs(cur.startMs - startMs) < 1 { return }
+        if queue.contains(where: { $0.id == id && abs($0.startMs - startMs) < 1 }) { return }
+        let item = PlaybackItem(id: id, url: url, startMs: startMs, endMs: endMs, label: label)
+        if current == nil || player == nil {
+            current = item
+            startCurrent()
+        } else {
+            queue.append(item)
+            queuedCount = queue.count
+        }
+    }
+
+    /// Stop everything (also clears the queue).
+    func stop() {
+        clearQueueAndStopPlayer()
+        playingJobId = nil
+        playingLabel = nil
+        positionMs = 0
+        durationMs = 0
+        filePositionMs = 0
+        queuedCount = 0
+    }
+
+    /// Toggle a standalone job's own WAV (stops everything if it is the one currently playing).
+    func toggle(job: Job) {
+        if playingJobId == job.id {
+            stop()
+            return
+        }
+        if let path = job.audio_path {
+            play(url: URL(fileURLWithPath: path), jobId: job.id)
+        }
+    }
+
+    private func clearQueueAndStopPlayer() {
+        timer?.invalidate()
+        timer = nil
+        let p = player
+        player = nil
+        p?.delegate = nil
+        p?.stop()
+        queue.removeAll()
+        current = nil
+        queuedCount = 0
+    }
+
+    private func startCurrent() {
+        timer?.invalidate()
+        timer = nil
+        let old = player
+        player = nil
+        old?.delegate = nil
+        old?.stop()
+        guard let item = current else {
+            clearFields()
+            return
+        }
         do {
-            let p = try AVAudioPlayer(contentsOf: url)
+            let p = try AVAudioPlayer(contentsOf: item.url)
             p.delegate = self
+            p.enableRate = true
             p.prepareToPlay()
-            let total = p.duration * 1000
-            let start = min(max(0, startMs), max(0, total - 50))
+            p.rate = rate
+            let fileMs = p.duration * 1000
+            let start = min(max(0, item.startMs), max(0, fileMs - 20))
+            let end = item.endMs > start + 10 ? min(item.endMs, fileMs) : fileMs
             p.currentTime = start / 1000
             player = p
             lastError = nil
-            playingJobId = jobId
-            durationMs = total
-            positionMs = start
+            playingJobId = item.id
+            playingLabel = item.label
+            activeEndMs = end
+            durationMs = max(0, end - start)
+            positionMs = 0
+            filePositionMs = start
             p.play()
-            let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-                guard let self, let p = self.player else { return }
-                self.positionMs = p.currentTime * 1000
-                if !p.isPlaying {
-                    self.finish()
-                }
+            let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                self?.tick()
             }
             RunLoop.main.add(t, forMode: .common)
             timer = t
         } catch {
             lastError = error.localizedDescription
+            current = nil
+            finishOrAdvance()
         }
     }
 
-    func stop() {
+    private func tick() {
+        guard let p = player else { return }
+        let nowMs = p.currentTime * 1000
+        filePositionMs = nowMs
+        if let item = current {
+            positionMs = max(0, min(durationMs, nowMs - item.startMs))
+        }
+        if !p.isPlaying || nowMs >= activeEndMs - 5 {
+            finishCurrentItem()
+        }
+    }
+
+    private func finishCurrentItem() {
+        guard player != nil else { return }
         timer?.invalidate()
         timer = nil
-        player?.delegate = nil
-        player?.stop()
+        let p = player
         player = nil
-        playingJobId = nil
-        positionMs = 0
-        durationMs = 0
+        p?.delegate = nil
+        p?.stop()
+        current = nil
+        finishOrAdvance()
     }
 
-    func toggle(job: Job) {
-        if playingJobId == job.id {
-            stop()
-        } else if let path = job.audio_path {
-            play(url: URL(fileURLWithPath: path), jobId: job.id)
+    private func finishOrAdvance() {
+        if !queue.isEmpty {
+            current = queue.removeFirst()
+            queuedCount = queue.count
+            startCurrent()
+        } else {
+            current = nil
+            clearFields()
+            queuedCount = 0
         }
     }
 
-    private func finish() {
-        stop()
+    private func clearFields() {
+        playingJobId = nil
+        playingLabel = nil
+        positionMs = 0
+        durationMs = 0
+        filePositionMs = 0
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         DispatchQueue.main.async { [weak self] in
-            self?.finish()
+            guard let self, self.player === player else { return }
+            self.finishCurrentItem()
         }
     }
 }

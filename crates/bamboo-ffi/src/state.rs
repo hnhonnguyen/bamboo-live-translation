@@ -52,6 +52,8 @@ pub struct Settings {
     pub live_beam: u32,
     pub mt_temperature: f32,
     pub max_new_tokens: usize,
+    /// Playback speed of the synthesized speech (0.5 – 2.0, 1.0 = normal).
+    pub tts_speed: f32,
 }
 
 impl Default for Settings {
@@ -66,6 +68,7 @@ impl Default for Settings {
             live_beam: 4,
             mt_temperature: 0.7,
             max_new_tokens: 2048,
+            tts_speed: 1.0,
         }
     }
 }
@@ -458,6 +461,7 @@ pub fn sane_settings(mut s: Settings) -> Settings {
     s.live_beam = s.live_beam.clamp(1, 8);
     s.mt_temperature = s.mt_temperature.clamp(0.0, 1.5);
     s.max_new_tokens = s.max_new_tokens.clamp(64, 4096);
+    s.tts_speed = s.tts_speed.clamp(0.5, 2.0);
     s
 }
 

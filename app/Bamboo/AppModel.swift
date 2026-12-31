@@ -273,6 +273,7 @@ final class AppModel: ObservableObject {
         do {
             let b = try core.bootstrap()
             settings = b.settings
+            player.setRate(Float(b.settings.tts_speed))
             status = b.status
             langs = b.langs
             packs = b.asr_packs
@@ -341,6 +342,7 @@ final class AppModel: ObservableObject {
         case "settings":
             if let s = try? decoder.decode(Settings.self, from: payload) {
                 settings = s
+                player.setRate(Float(s.tts_speed))
             }
 
         case "models-changed":
@@ -409,11 +411,18 @@ final class AppModel: ObservableObject {
         if let sid = job.session_id {
             guard job.tts.status == .done, let path = job.session_audio_path else { return }
             let becameDone = old?.tts.status != .done || old?.session_audio_ms != job.session_audio_ms
-            guard becameDone else { return }
-            if settings.auto_speak || job.input_step == 3 {
-                let startMs = Double(job.tts_cues?.first?.start_ms ?? 0)
-                player.play(url: URL(fileURLWithPath: path), jobId: "session:\(sid)", startMs: startMs)
-            }
+            guard becameDone, settings.auto_speak else { return }
+            // Queue the new sentence after the ones still being spoken — every sentence is read completely.
+            let startMs = Double(job.tts_cues?.first?.start_ms ?? 0)
+            let endMs = Double(job.tts_cues?.last?.end_ms ?? 0)
+            let doneCount = jobs.filter { $0.session_id == sid && !(($0.tts_cues ?? []).isEmpty) }.count
+            player.enqueue(
+                id: "session:\(sid)",
+                url: URL(fileURLWithPath: path),
+                startMs: startMs,
+                endMs: endMs,
+                label: "Câu \(max(1, doneCount))"
+            )
             return
         }
         guard job.tts.status == .done, let path = job.audio_path else { return }
@@ -461,9 +470,11 @@ final class AppModel: ObservableObject {
         var next = settings
         mutate(&next)
         settings = next
+        player.setRate(Float(next.tts_speed))
         do {
             let saved = try core.updateSettings(next)
             settings = saved
+            player.setRate(Float(saved.tts_speed))
         } catch {
             toast(.error, "Không lưu được cài đặt: \(error.localizedDescription)")
         }
@@ -635,7 +646,7 @@ final class AppModel: ObservableObject {
     // MARK: - Export (audio gốc / audio lồng tiếng / SRT)
 
     /// Export one of the four artefacts of the displayed entry.
-    func exportEntry(_ entry: HistoryEntry, kind: ExportKind) {
+    func exportEntry(_ entry: HistoryEntry, kind: ExportKind, sync: Bool = false) {
         switch kind {
         case .sourceAudio:
             guard entry.canExportSourceAudio, let path = entry.sourceAudioPath else {
@@ -650,7 +661,30 @@ final class AppModel: ObservableObject {
                 toast(.info, "Chưa có audio lồng tiếng để xuất.")
                 return
             }
-            copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "longtieng", ext: "wav"), title: "Xuất audio lồng tiếng")
+            if sync {
+                // Synced variant: dubbed sentences placed on the ORIGINAL timeline (matches the source video/SRT).
+                guard let session = entry.session else {
+                    toast(.info, "Chỉ phiên nghe trực tiếp mới có bản sync theo mốc thời gian gốc.")
+                    return
+                }
+                guard let dub = buildSyncedDub(session: session) else {
+                    toast(.error, "Chưa đủ dữ liệu để tạo bản sync (cần bản dịch đã đọc xong).")
+                    return
+                }
+                let panel = NSSavePanel()
+                panel.title = "Xuất audio lồng tiếng (sync SRT)"
+                panel.nameFieldStringValue = exportName(entry, suffix: "longtieng-sync", ext: "wav")
+                panel.allowedContentTypes = [UTType(filenameExtension: "wav") ?? .audio]
+                guard panel.runModal() == .OK, let dest = panel.url else { return }
+                do {
+                    try writeWav16(dub.samples, sampleRate: dub.sampleRate, to: dest)
+                    toast(.success, "Đã lưu \(dest.lastPathComponent)")
+                } catch {
+                    toast(.error, "Không lưu được tệp: \(error.localizedDescription)")
+                }
+            } else {
+                copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "longtieng", ext: "wav"), title: "Xuất audio lồng tiếng")
+            }
         case .sourceSrt:
             let cues = entry.sourceCues
             guard !cues.isEmpty else {
@@ -659,12 +693,20 @@ final class AppModel: ObservableObject {
             }
             saveText(srtString(cues), suggestedName: exportName(entry, suffix: "goc", ext: "srt"), title: "Xuất SRT audio gốc")
         case .translatedSrt:
-            let cues = entry.ttsCues
-            guard !cues.isEmpty else {
-                toast(.info, "Chưa có phụ đề bản dịch cho mục này.")
-                return
+            if sync {
+                guard let session = entry.session, let dub = buildSyncedDub(session: session) else {
+                    toast(.info, "Chưa đủ dữ liệu để tạo SRT sync (cần bản dịch đã đọc xong).")
+                    return
+                }
+                saveText(srtString(dub.cues), suggestedName: exportName(entry, suffix: "dich-sync", ext: "srt"), title: "Xuất SRT audio lồng tiếng (sync)")
+            } else {
+                let cues = entry.ttsCues
+                guard !cues.isEmpty else {
+                    toast(.info, "Chưa có phụ đề bản dịch cho mục này.")
+                    return
+                }
+                saveText(srtString(cues), suggestedName: exportName(entry, suffix: "dich", ext: "srt"), title: "Xuất SRT audio lồng tiếng")
             }
-            saveText(srtString(cues), suggestedName: exportName(entry, suffix: "dich", ext: "srt"), title: "Xuất SRT audio lồng tiếng")
         }
     }
 
