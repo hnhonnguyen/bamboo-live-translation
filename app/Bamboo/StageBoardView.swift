@@ -410,7 +410,6 @@ struct DialoguePaneView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(PressableStyle())
-            .fixedSize(horizontal: true, vertical: false)
         } else {
             Button {
                 model.startLive()
