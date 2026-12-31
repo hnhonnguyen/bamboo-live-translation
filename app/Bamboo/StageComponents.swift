@@ -249,14 +249,19 @@ struct LiveDraftView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ScrollView {
-                    Text(model.livePartial)
-                        .font(serifFont(16))
-                        .lineSpacing(4)
-                        .foregroundColor(Palette.ink)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !model.livePartialTranslation.isEmpty {
+                            BodyText(text: model.livePartialTranslation)
+                        }
+                        Text(model.livePartial)
+                            .font(serifFont(14.5))
+                            .lineSpacing(3)
+                            .foregroundColor(Palette.ink2.opacity(0.85))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                .frame(maxHeight: 104)
+                .frame(maxHeight: 132)
             }
         }
         .padding(.horizontal, 12)

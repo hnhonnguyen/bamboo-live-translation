@@ -5,9 +5,11 @@ use bamboo_core::audio::{load_pcm16k, write_wav, TTS_RATE};
 use bamboo_core::langs::{lang as find_lang, viet_voice, TtsBackend};
 use bamboo_core::mt::{split_chunks, translate_long, MtEngine, MtParams};
 use bamboo_core::tts::{pick_say_voice, say_synthesize, TtsEvent};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 fn err_str(e: anyhow::Error) -> String {
     format!("{e:#}")
@@ -48,21 +50,373 @@ fn spawn_named(name: &str, f: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().name(name.into()).spawn(f);
 }
 
+/// Preload the translation model in the background so the first live sentence does not pay model load time.
+pub fn warmup_mt(state: Arc<AppState>) {
+    let _ = std::thread::Builder::new()
+        .name("bamboo-mt-warmup".into())
+        .spawn(move || {
+            if let Ok(path) = mt_model_path(&state) {
+                let mut slot = state.mt.lock().unwrap();
+                let _ = ensure_mt_loaded(&mut slot, &path);
+            }
+        });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Translation
 // ---------------------------------------------------------------------------------------------
 
-/// Translate `job.asr.text` into `job.tgt_lang`, streaming deltas into the job, then synthesize speech.
-/// Blocks the calling thread.
-pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
-    let Some(job) = state.job(job_id) else { return };
+/// Normalize transcript text for comparing a live draft with its committed sentence:
+/// lowercase, drop punctuation (TinyASR commits often add commas) and collapse whitespace.
+pub fn norm_match_text(s: &str) -> String {
+    let mut out = String::new();
+    let mut pending_space = false;
+    for ch in s.chars() {
+        if ch.is_alphanumeric() {
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        } else if ch.is_whitespace() {
+            pending_space = true;
+        }
+    }
+    out
+}
+
+struct PreviewInFlight {
+    norm: String,
+    target: String,
+    text: String,
+    cancel: Arc<AtomicBool>,
+}
+
+struct PreviewDone {
+    norm: String,
+    target: String,
+    text: String,
+}
+
+struct PreviewInner {
+    open: bool,
+    session_gen: u64,
+    partial: String,
+    in_flight: Option<PreviewInFlight>,
+    last_attempt_norm: String,
+    last: Option<PreviewDone>,
+}
+
+/// Shared state between the live capture thread (which feeds partial transcripts and commits) and
+/// the draft-translation worker (which translates the utterance while the speaker is still talking).
+pub struct PreviewHub {
+    inner: Mutex<PreviewInner>,
+    cv: Condvar,
+}
+
+impl PreviewHub {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(PreviewInner {
+                open: false,
+                session_gen: 0,
+                partial: String::new(),
+                in_flight: None,
+                last_attempt_norm: String::new(),
+                last: None,
+            }),
+            cv: Condvar::new(),
+        }
+    }
+
+    pub fn begin_session(&self) -> u64 {
+        let mut inner = self.inner.lock().unwrap();
+        inner.session_gen = inner.session_gen.wrapping_add(1);
+        let gen = inner.session_gen;
+        inner.open = true;
+        inner.partial.clear();
+        inner.in_flight = None;
+        inner.last_attempt_norm.clear();
+        inner.last = None;
+        self.cv.notify_all();
+        gen
+    }
+
+    pub fn end_session(&self, gen: u64) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.session_gen != gen {
+            return;
+        }
+        inner.open = false;
+        inner.partial.clear();
+        inner.last_attempt_norm.clear();
+        inner.last = None;
+        if let Some(f) = &inner.in_flight {
+            f.cancel.store(true, Ordering::Relaxed);
+        }
+        self.cv.notify_all();
+    }
+
+    pub fn wake(&self) {
+        self.cv.notify_all();
+    }
+
+    /// New partial transcript for the current utterance (empty clears the draft).
+    pub fn set_partial(&self, text: &str) {
+        let text = text.trim().to_string();
+        let mut inner = self.inner.lock().unwrap();
+        if text.is_empty() {
+            inner.partial.clear();
+            inner.last_attempt_norm.clear();
+        } else {
+            inner.partial = text;
+        }
+        self.cv.notify_all();
+    }
+
+    /// A final sentence was committed: drop the draft text, cancel a draft translation that will not
+    /// match the final sentence, but leave a matching in-flight translation running so it can be reused.
+    pub fn on_commit(&self, final_text: &str) {
+        let norm = norm_match_text(final_text);
+        let mut inner = self.inner.lock().unwrap();
+        inner.partial.clear();
+        inner.last_attempt_norm.clear();
+        if let Some(f) = &inner.in_flight {
+            if norm.is_empty() || f.norm != norm {
+                f.cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        self.cv.notify_all();
+    }
+
+    /// Cancel any draft translation in progress (a real translation job is about to run).
+    pub fn cancel_in_flight(&self) {
+        let inner = self.inner.lock().unwrap();
+        if let Some(f) = &inner.in_flight {
+            f.cancel.store(true, Ordering::Relaxed);
+            self.cv.notify_all();
+        }
+    }
+
+    /// Wait up to `timeout` for a draft translation of the committed sentence (same normalized text
+    /// and target language) and return its finished translation if available.
+    fn take_for_final(&self, final_text: &str, target: &str, timeout: Duration) -> Option<String> {
+        let norm = norm_match_text(final_text);
+        if norm.is_empty() {
+            return None;
+        }
+        let deadline = Instant::now() + timeout;
+        let mut inner = self.inner.lock().unwrap();
+        loop {
+            let matching = inner
+                .in_flight
+                .as_ref()
+                .map(|f| f.norm == norm && f.target == target)
+                .unwrap_or(false);
+            if !matching {
+                break;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                if let Some(f) = &inner.in_flight {
+                    f.cancel.store(true, Ordering::Relaxed);
+                }
+                self.cv.notify_all();
+                return None;
+            }
+            let (guard, _) = self.cv.wait_timeout(inner, deadline - now).unwrap();
+            inner = guard;
+        }
+        if let Some(f) = &inner.in_flight {
+            if !(f.norm == norm && f.target == target) {
+                f.cancel.store(true, Ordering::Relaxed);
+                self.cv.notify_all();
+            }
+        }
+        if let Some(done) = &inner.last {
+            if done.norm == norm && done.target == target && !done.text.trim().is_empty() {
+                return Some(done.text.clone());
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct PreviewView {
+    source: String,
+    translation: String,
+    status: &'static str,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+fn emit_preview(state: &AppState, source: &str, translation: &str, status: &'static str, error: Option<String>) {
+    state.sink.emit(
+        "live-preview",
+        &PreviewView {
+            source: source.to_string(),
+            translation: translation.to_string(),
+            status,
+            error,
+        },
+    );
+}
+
+pub fn emit_preview_idle(state: &AppState) {
+    emit_preview(state, "", "", "idle", None);
+}
+
+/// Start the draft-translation worker for one live session.
+pub fn spawn_preview_worker(state: Arc<AppState>, gen: u64) {
+    let _ = std::thread::Builder::new()
+        .name("bamboo-preview".into())
+        .spawn(move || preview_worker(state, gen));
+}
+
+fn translate_preview_text(state: &Arc<AppState>, source: &str, target_code: &str, cancel: &Arc<AtomicBool>) -> Result<String, String> {
+    let tgt = find_lang(target_code).ok_or_else(|| format!("Ngôn ngữ đích không hợp lệ: {target_code}"))?;
+    let model_path = mt_model_path(state)?;
+    let settings = state.settings_snapshot();
+    let mut params = MtParams::default();
+    params.temperature = settings.mt_temperature;
+    params.max_tokens = settings.max_new_tokens;
+    // Shares the one llama.cpp context with final translations (guarded by the final-waiter counter).
+    let mut slot = state.mt.lock().unwrap();
+    let engine = ensure_mt_loaded(&mut slot, &model_path)?;
+    let mut on_delta = |d: &str| {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut inner = state.preview.inner.lock().unwrap();
+        if let Some(f) = inner.in_flight.as_mut() {
+            if !f.cancel.load(Ordering::Relaxed) {
+                f.text.push_str(d);
+            }
+        }
+    };
+    translate_long(&engine, source, tgt.en, params, cancel, &mut on_delta).map_err(err_str)
+}
+
+fn preview_worker(state: Arc<AppState>, gen: u64) {
+    // Make sure the model is loaded while the user starts speaking (no-op when the startup warmup finished).
+    if let Ok(path) = mt_model_path(&state) {
+        let mut slot = state.mt.lock().unwrap();
+        let _ = ensure_mt_loaded(&mut slot, &path);
+    }
+    loop {
+        // Wait until there is an untranslated draft and no final translation is ahead of us.
+        let source = {
+            let mut inner = state.preview.inner.lock().unwrap();
+            loop {
+                if !inner.open || inner.session_gen != gen {
+                    return;
+                }
+                if inner.in_flight.is_some() {
+                    inner = state.preview.cv.wait(inner).unwrap();
+                    continue;
+                }
+                if state.mt_final_waiters.load(Ordering::SeqCst) > 0 {
+                    let (guard, _) = state.preview.cv.wait_timeout(inner, Duration::from_millis(80)).unwrap();
+                    inner = guard;
+                    continue;
+                }
+                let src = inner.partial.trim().to_string();
+                let norm = norm_match_text(&src);
+                if norm.chars().count() < 2 || norm == inner.last_attempt_norm {
+                    inner = state.preview.cv.wait(inner).unwrap();
+                    continue;
+                }
+                let target = state.settings_snapshot().target_lang;
+                let cancel = Arc::new(AtomicBool::new(false));
+                inner.in_flight = Some(PreviewInFlight {
+                    norm,
+                    target,
+                    text: String::new(),
+                    cancel,
+                });
+                break src;
+            }
+        };
+        let (norm, target, cancel) = {
+            let inner = state.preview.inner.lock().unwrap();
+            let f = inner.in_flight.as_ref().unwrap();
+            (f.norm.clone(), f.target.clone(), f.cancel.clone())
+        };
+        let result = translate_preview_text(&state, &source, &target, &cancel);
+        let was_cancelled = cancel.load(Ordering::Relaxed);
+        let mut final_view: Option<(String, String, &'static str, Option<String>)> = None;
+        {
+            let mut inner = state.preview.inner.lock().unwrap();
+            let inflight_text = inner.in_flight.take().map(|f| f.text).unwrap_or_default();
+            inner.last_attempt_norm = norm.clone();
+            if !was_cancelled && inner.open && inner.session_gen == gen {
+                match result {
+                    Ok(full) => {
+                        let text = if full.trim().is_empty() {
+                            inflight_text.trim().to_string()
+                        } else {
+                            full
+                        };
+                        let still_current = norm_match_text(&inner.partial) == norm;
+                        if !text.trim().is_empty() {
+                            inner.last = Some(PreviewDone { norm: norm.clone(), target: target.clone(), text: text.clone() });
+                            if still_current {
+                                final_view = Some((source.clone(), text, "done", None));
+                            }
+                        } else if still_current {
+                            final_view = Some((source.clone(), String::new(), "idle", None));
+                        }
+                    }
+                    Err(e) => {
+                        if norm_match_text(&inner.partial) == norm {
+                            final_view = Some((source.clone(), String::new(), "error", Some(e)));
+                        }
+                    }
+                }
+            }
+            state.preview.cv.notify_all();
+        }
+        if let Some((src, text, status, error)) = final_view {
+            emit_preview(&state, &src, &text, status, error);
+        }
+    }
+}
+
+/// Holds back draft previews while a committed translation needs the MT context (released on drop).
+struct FinalWaitGuard<'a>(&'a AppState);
+
+impl<'a> FinalWaitGuard<'a> {
+    fn new(state: &'a AppState) -> Self {
+        state.mt_final_waiters.fetch_add(1, Ordering::SeqCst);
+        state.preview.wake();
+        Self(state)
+    }
+}
+
+impl Drop for FinalWaitGuard<'_> {
+    fn drop(&mut self) {
+        self.0.mt_final_waiters.fetch_sub(1, Ordering::SeqCst);
+        self.0.preview.wake();
+    }
+}
+
+enum MtOutcome {
+    Done,
+    Skipped,
+}
+
+fn translate_job_mt(state: &Arc<AppState>, job_id: &str) -> MtOutcome {
+    let Some(job) = state.job(job_id) else { return MtOutcome::Skipped };
     let text = job.asr.text.trim().to_string();
     if text.is_empty() {
         state.modify_job(job_id, |j| {
             j.mt = StepView::skipped();
             j.tts = TtsView::skipped();
         });
-        return;
+        return MtOutcome::Skipped;
     }
     let Some(tgt) = find_lang(&job.tgt_lang) else {
         let msg = format!("Ngôn ngữ đích không hợp lệ: {}", job.tgt_lang);
@@ -71,7 +425,7 @@ pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
             j.mt.error = Some(msg);
             j.tts = TtsView::skipped();
         });
-        return;
+        return MtOutcome::Skipped;
     };
     let model_path = match mt_model_path(state) {
         Ok(p) => p,
@@ -81,7 +435,7 @@ pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
                 j.mt.error = Some(e);
                 j.tts = TtsView::skipped();
             });
-            return;
+            return MtOutcome::Skipped;
         }
     };
     let settings = state.settings_snapshot();
@@ -134,12 +488,12 @@ pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
                     j.mt.error = Some("Model không trả về bản dịch".into());
                     j.tts = TtsView::skipped();
                 });
-                return;
+                return MtOutcome::Skipped;
             }
             state.modify_job(job_id, |j| {
                 j.mt = StepView::done(full);
             });
-            speak_job(state, job_id, false);
+            MtOutcome::Done
         }
         Err(e) => {
             state.modify_job(job_id, |j| {
@@ -147,7 +501,49 @@ pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
                 j.mt.error = Some(e);
                 j.tts = TtsView::skipped();
             });
+            MtOutcome::Skipped
         }
+    }
+}
+
+/// Translate `job.asr.text` into `job.tgt_lang`, streaming deltas into the job, then synthesize speech.
+/// Blocks the calling thread.
+pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
+    state.preview.cancel_in_flight();
+    let outcome = {
+        let _guard = FinalWaitGuard::new(state);
+        translate_job_mt(state, job_id)
+    };
+    if matches!(outcome, MtOutcome::Done) {
+        speak_job(state, job_id, false);
+    }
+}
+
+/// Live sentence: reuse the draft translation of the utterance when its text matches, otherwise
+/// translate normally. Blocks the calling thread.
+pub fn translate_live_job(state: &Arc<AppState>, job_id: &str) {
+    let outcome = {
+        let _guard = FinalWaitGuard::new(state);
+        let job = state.job(job_id);
+        let text = job.as_ref().map(|j| j.asr.text.trim().to_string()).unwrap_or_default();
+        let tgt = job.as_ref().map(|j| j.tgt_lang.clone()).unwrap_or_default();
+        if !text.is_empty() {
+            if let Some(mt_text) = state.preview.take_for_final(&text, &tgt, Duration::from_millis(700)) {
+                state.modify_job(job_id, |j| {
+                    j.mt = StepView::done(mt_text);
+                    j.tts = TtsView::pending();
+                    j.audio_path = None;
+                });
+                MtOutcome::Done
+            } else {
+                translate_job_mt(state, job_id)
+            }
+        } else {
+            translate_job_mt(state, job_id)
+        }
+    };
+    if matches!(outcome, MtOutcome::Done) {
+        speak_job(state, job_id, false);
     }
 }
 
@@ -242,6 +638,103 @@ fn ms_of_samples(n: usize) -> u64 {
     (n as u64 * 1000) / TTS_RATE as u64
 }
 
+/// Live-session TTS: synthesize sentence by sentence, append each to the one growing session WAV and
+/// emit a job update with the new cue as soon as it is ready (Swift queues playback per cue).
+fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str, voice: &str, sid: &str) {
+    let wav_path = state.paths.audio_dir().join(format!("session-{sid}-tts.wav"));
+    let wav_path_s = wav_path.display().to_string();
+    let sentences = split_sentences(text);
+    let mut cues: Vec<Cue> = Vec::new();
+    let mut engine: &'static str = "viettiny";
+    let mut voice_name = String::new();
+    let mut job_samples: usize = 0;
+    let mut last_total_ms: u64 = 0;
+    for sentence in sentences {
+        let (pcm, eng, vn) = match synthesize_blocking(state, &sentence, tgt, voice) {
+            Ok(v) => v,
+            Err(e) => {
+                state.modify_job(job_id, |j| {
+                    j.tts = TtsView::error(e);
+                    j.audio_path = None;
+                    j.tts_cues.clear();
+                });
+                return;
+            }
+        };
+        if cues.is_empty() {
+            engine = eng;
+            voice_name = vn;
+        } else {
+            job_samples += TTS_GAP_SAMPLES;
+        }
+        let (offset_ms, total_ms, write_res) = {
+            let mut guard = state.session_pcm.lock().unwrap();
+            let buf = guard.entry(sid.to_string()).or_default();
+            if !buf.is_empty() {
+                buf.extend(std::iter::repeat(0.0f32).take(TTS_GAP_SAMPLES));
+            }
+            let offset_ms = ms_of_samples(buf.len());
+            buf.extend_from_slice(&pcm);
+            let total_ms = ms_of_samples(buf.len());
+            let write_res = write_wav(&wav_path, buf.as_slice(), TTS_RATE);
+            (offset_ms, total_ms, write_res)
+        };
+        if let Err(e) = write_res {
+            state.modify_job(job_id, |j| {
+                j.tts = TtsView::error(err_str(e));
+                j.audio_path = None;
+                j.tts_cues.clear();
+            });
+            return;
+        }
+        job_samples += pcm.len();
+        last_total_ms = total_ms;
+        cues.push(Cue {
+            start_ms: offset_ms,
+            end_ms: total_ms.max(offset_ms + 1),
+            text: sentence,
+        });
+        let job_cues = cues.clone();
+        let duration_ms = ms_of_samples(job_samples);
+        let wav_display = wav_path_s.clone();
+        state.modify_job(job_id, |j| {
+            j.tts = TtsView {
+                status: StepStatus::Running,
+                engine: Some(engine.to_string()),
+                voice: Some(voice_name.clone()),
+                duration_ms,
+                error: None,
+            };
+            j.audio_path = None;
+            j.tts_cues = job_cues;
+            j.session_audio_path = Some(wav_display);
+            j.session_audio_ms = Some(total_ms);
+        });
+    }
+    if cues.is_empty() {
+        state.modify_job(job_id, |j| {
+            j.tts = TtsView::error("TTS không tạo ra âm thanh (văn bản có thể không đọc được)");
+            j.audio_path = None;
+            j.tts_cues.clear();
+        });
+        return;
+    }
+    let duration_ms = ms_of_samples(job_samples);
+    state.modify_job(job_id, |j| {
+        j.tts = TtsView {
+            status: StepStatus::Done,
+            engine: Some(engine.to_string()),
+            voice: Some(voice_name),
+            duration_ms,
+            error: None,
+        };
+        j.audio_path = None;
+        j.tts_cues = cues;
+        j.session_audio_path = Some(wav_path_s);
+        j.session_audio_ms = Some(last_total_ms);
+    });
+}
+
 /// Synthesize `job.mt.text` with the target language's voice and store the WAV. Blocks the calling thread.
 /// Text is spoken sentence by sentence so the output has timed cues (for SRT export); a live session
 /// appends every sentence to ONE stitched session WAV. `force_play` (step-3 input): synthesize even when
@@ -264,6 +757,13 @@ pub fn speak_job(state: &Arc<AppState>, job_id: &str, force_play: bool) {
     let tgt = job.tgt_lang.clone();
     let voice = if job.voice.is_empty() { settings.voice.clone() } else { job.voice.clone() };
     let session_id = job.session_id.clone();
+
+    // Live sessions stream each synthesized sentence into the growing session WAV immediately,
+    // so Swift can start playing the first sentence while later sentences are still synthesized.
+    if let Some(sid) = session_id {
+        speak_live_session(state, job_id, &text, &tgt, &voice, &sid);
+        return;
+    }
 
     // 1) Synthesize sentence by sentence → one PCM buffer + cues relative to its start.
     let mut combined: Vec<f32> = Vec::new();
@@ -302,52 +802,6 @@ pub fn speak_job(state: &Arc<AppState>, job_id: &str, force_play: bool) {
         return;
     }
     let duration_ms = ms_of_samples(combined.len());
-
-    // 2a) Live session → append to the single stitched session WAV (one audio file per session).
-    if let Some(sid) = session_id {
-        let wav_path = state.paths.audio_dir().join(format!("session-{sid}-tts.wav"));
-        let (offset_ms, total_ms, write_res) = {
-            let mut guard = state.session_pcm.lock().unwrap();
-            let buf = guard.entry(sid.clone()).or_default();
-            if !buf.is_empty() {
-                buf.extend(std::iter::repeat(0.0f32).take(TTS_GAP_SAMPLES));
-            }
-            let offset_ms = ms_of_samples(buf.len());
-            buf.extend_from_slice(&combined);
-            let total_ms = ms_of_samples(buf.len());
-            let write_res = write_wav(&wav_path, buf.as_slice(), TTS_RATE);
-            (offset_ms, total_ms, write_res)
-        };
-        match write_res {
-            Ok(()) => {
-                let job_cues: Vec<Cue> = cues
-                    .into_iter()
-                    .map(|c| Cue { start_ms: c.start_ms + offset_ms, end_ms: c.end_ms + offset_ms, text: c.text })
-                    .collect();
-                state.modify_job(job_id, |j| {
-                    j.tts = TtsView {
-                        status: StepStatus::Done,
-                        engine: Some(engine.to_string()),
-                        voice: Some(voice_name),
-                        duration_ms,
-                        error: None,
-                    };
-                    j.audio_path = None;
-                    j.tts_cues = job_cues;
-                    j.session_audio_path = Some(wav_path.display().to_string());
-                    j.session_audio_ms = Some(total_ms);
-                });
-            }
-            Err(e) => {
-                state.modify_job(job_id, |j| {
-                    j.tts = TtsView::error(err_str(e));
-                    j.audio_path = None;
-                    j.tts_cues.clear();
-                });
-            }
-        }
-        return;
-    }
 
     // 2b) Standalone job (file / typed text) → its own WAV.
     let wav = state.paths.audio_dir().join(format!("{job_id}.wav"));
@@ -639,6 +1093,8 @@ pub fn on_live_commit(
     voice: &str,
 ) {
     let text = text.trim().to_string();
+    state.preview.on_commit(&text);
+    emit_preview_idle(state);
     if text.is_empty() {
         return;
     }
@@ -674,5 +1130,20 @@ pub fn on_live_commit(
     state.insert_job(job);
     let state2 = state.clone();
     let id2 = id.clone();
-    spawn_named("bamboo-translate", move || translate_job(&state2, &id2));
+    spawn_named("bamboo-translate-live", move || translate_live_job(&state2, &id2));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draft_and_commit_normalize_equal() {
+        assert_eq!(
+            norm_match_text("Xin chào các bạn, hôm nay trời đẹp quá."),
+            norm_match_text("Xin chào các bạn hôm nay trời đẹp quá.")
+        );
+        assert_eq!(norm_match_text("你好，世界！"), norm_match_text("你好世界"));
+        assert_ne!(norm_match_text("Hello"), norm_match_text("Goodbye"));
+    }
 }

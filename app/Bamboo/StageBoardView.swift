@@ -264,7 +264,7 @@ struct DialoguePaneView: View {
     /// Changes whenever the list content grows → auto-scroll to the newest sentence at the bottom.
     private var scrollKey: String {
         let last = rows.last
-        return "\(entry?.id ?? "-")|\(rows.count)|\(model.livePartial.count)|\(showDraft ? 1 : 0)|\(last?.mt.text.count ?? 0)|\(last?.mt.status.rawValue ?? "-")"
+        return "\(entry?.id ?? "-")|\(rows.count)|\(model.livePartial.count)|\(model.livePartialTranslation.count)|\(showDraft ? 1 : 0)|\(last?.mt.text.count ?? 0)|\(last?.mt.status.rawValue ?? "-")"
     }
 
     var body: some View {
@@ -655,13 +655,18 @@ struct LiveDraftRow: View {
                     .foregroundColor(Palette.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(model.livePartial)
-                    .font(serifFont(15.5))
-                    .lineSpacing(3.5)
-                    .foregroundColor(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 5) {
+                    if !model.livePartialTranslation.isEmpty {
+                        BodyText(text: model.livePartialTranslation)
+                    }
+                    Text(model.livePartial)
+                        .font(serifFont(14.5))
+                        .lineSpacing(3)
+                        .foregroundColor(Palette.ink2.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .padding(.horizontal, 12)

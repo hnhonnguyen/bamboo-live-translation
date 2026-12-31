@@ -84,30 +84,34 @@ pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), Strin
         // One listening session per start/stop cycle; sentences committed while it runs share the id.
         let session_id = state.next_id();
         *state.live_session_id.lock().unwrap() = Some(session_id.clone());
+        // Draft translation runs while the speaker is still talking; it shares the MT context with final jobs.
+        let preview_gen = state.preview.begin_session();
+        pipeline::spawn_preview_worker(state.clone(), preview_gen);
         state.sink.emit("live-state", &LiveState { active: true, error: None, session_id: Some(session_id.clone()) });
         let state2 = state.clone();
         let tgt_code = settings.target_lang.clone();
         let voice = settings.voice.clone();
         let beam = settings.live_beam as usize;
         let thread_sid = session_id.clone();
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("bamboo-live".into())
             .spawn(move || {
-                let result = if auto {
-                    run_auto_session(&state2, &thread_sid, &tgt_code, &voice, beam, rx)
-                } else {
-                    run_session(&state2, &thread_sid, &pack, &src_code, &tgt_code, &voice, beam, rx)
-                };
+                let result = run_live_session(&state2, &thread_sid, auto, &pack, &src_code, &tgt_code, &voice, beam, rx);
+                state2.preview.end_session(preview_gen);
                 *state2.live_tx.lock().unwrap() = None;
                 *state2.live_session_id.lock().unwrap() = None;
                 state2.sink.emit("live-update", &LiveUpdate { partial: String::new(), lang: None });
+                pipeline::emit_preview_idle(&state2);
                 match result {
                     Ok(()) => state2.sink.emit("live-state", &LiveState { active: false, error: None, session_id: Some(session_id) }),
                     Err(e) => state2.sink.emit("live-state", &LiveState { active: false, error: Some(e), session_id: Some(session_id) }),
                 }
                 state2.live_active.store(false, Ordering::SeqCst);
-            })
-            .map_err(|e| format!("không tạo được luồng mic: {e}"))?;
+            });
+        if let Err(e) = spawned {
+            state.preview.end_session(preview_gen);
+            return Err(format!("không tạo được luồng mic: {e}"));
+        }
         Ok(())
     })();
     if res.is_err() {
@@ -161,91 +165,9 @@ fn write_pcm(writer: &mut Option<hound::WavWriter<std::io::BufWriter<std::fs::Fi
 }
 
 // ---------------------------------------------------------------------------------------------
-// Fixed source language
+// Live session: VAD-segmented utterances; language fixed or detected per utterance (TinyLID)
 // ---------------------------------------------------------------------------------------------
 
-fn run_session(
-    state: &Arc<AppState>,
-    session_id: &str,
-    pack: &str,
-    src_code: &str,
-    tgt_code: &str,
-    voice: &str,
-    beam: usize,
-    rx: mpsc::Receiver<LiveMsg>,
-) -> Result<(), String> {
-    let models = state.asr.load_pack(pack).map_err(|e| format!("{e:#}"))?;
-    let mut session = new_live_session(&models, src_code, beam).map_err(|e| format!("{e:#}"))?;
-
-    let mut writer = write_session_writer(state, session_id);
-
-    let mut partial = String::new();
-    let mut last_emitted = String::new();
-    loop {
-        match rx.recv() {
-            Ok(LiveMsg::Audio(pcm)) => {
-                write_pcm(&mut writer, &pcm);
-                for ev in session.push(&pcm) {
-                    handle_event(state, ev, &mut partial, &mut last_emitted, src_code, tgt_code, voice);
-                }
-            }
-            Ok(LiveMsg::Stop) => break,
-            Err(_) => break,
-        }
-    }
-    for ev in session.finish() {
-        handle_event(state, ev, &mut partial, &mut last_emitted, src_code, tgt_code, voice);
-    }
-    if let Some(w) = writer.take() {
-        let _ = w.finalize();
-    }
-    Ok(())
-}
-
-fn handle_event(
-    state: &Arc<AppState>,
-    ev: Event,
-    partial: &mut String,
-    last_emitted: &mut String,
-    src_code: &str,
-    tgt_code: &str,
-    voice: &str,
-) {
-    match ev {
-        Event::Commit(words) => {
-            let text = words_to_text(&words);
-            if !text.trim().is_empty() {
-                // Word times are seconds from the start of the session audio → source SRT timestamps.
-                let start_ms = words.first().map(|w| (w.start.max(0.0) as f64 * 1000.0) as u64).unwrap_or(0);
-                let mut end_ms = words.last().map(|w| (w.end.max(0.0) as f64 * 1000.0) as u64).unwrap_or(start_ms);
-                if end_ms <= start_ms {
-                    end_ms = start_ms + 500;
-                }
-                pipeline::on_live_commit(state, text, start_ms, end_ms, src_code, None, tgt_code, voice);
-            }
-            partial.clear();
-            if !last_emitted.is_empty() {
-                last_emitted.clear();
-                state.sink.emit("live-update", &LiveUpdate { partial: String::new(), lang: None });
-            }
-        }
-        Event::Partial { open, tail } => {
-            let mut all = open;
-            all.extend(tail);
-            let now = words_to_text(&all).trim().to_string();
-            if now != *last_emitted {
-                *partial = now.clone();
-                *last_emitted = now.clone();
-                state.sink.emit("live-update", &LiveUpdate { partial: now, lang: None });
-            }
-        }
-        Event::Replace(_) | Event::Eou { .. } => {}
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Automatic source language (per-utterance LID; mixed-language conversations)
-// ---------------------------------------------------------------------------------------------
 
 /// Silero VAD chunk size (32 ms at 16 kHz).
 const VAD_CHUNK: usize = 512;
@@ -299,7 +221,7 @@ fn emit_partial(state: &AppState, text: String, lang: Option<&str>) {
 
 fn handle_worker_events(
     state: &AppState,
-    lang: &str,
+    update_lang: Option<&str>,
     events: Vec<Event>,
     commits: &mut Vec<Vec<Word>>,
     last_partial: &mut String,
@@ -314,7 +236,8 @@ fn handle_worker_events(
                 if !last_partial.is_empty() {
                     last_partial.clear();
                     if emit {
-                        emit_partial(state, String::new(), Some(lang));
+                        state.preview.set_partial("");
+                        emit_partial(state, String::new(), update_lang);
                     }
                 }
             }
@@ -326,8 +249,9 @@ fn handle_worker_events(
                 all.extend(tail);
                 let now = words_to_text(&all).trim().to_string();
                 if now != *last_partial {
+                    state.preview.set_partial(&now);
                     *last_partial = now.clone();
-                    emit_partial(state, now, Some(lang));
+                    emit_partial(state, now, update_lang);
                 }
             }
             Event::Replace(_) | Event::Eou { .. } => {}
@@ -342,11 +266,12 @@ fn spawn_stream_worker(
     lang: String,
     beam: usize,
     initial: Vec<f32>,
+    update_lang: Option<String>,
 ) -> Option<(Sender<StreamCmd>, Receiver<StreamResult>)> {
     let (cmd_tx, cmd_rx) = mpsc::channel::<StreamCmd>();
     let (res_tx, res_rx) = mpsc::sync_channel::<StreamResult>(1);
     let worker_lang = lang.clone();
-    let spawned = std::thread::Builder::new().name("bamboo-auto-stream".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("bamboo-live-stream".into()).spawn(move || {
         let mut result = StreamResult { commits: Vec::new(), error: None };
         let mut session = match new_live_session(&models, &worker_lang, beam) {
             Ok(s) => s,
@@ -358,18 +283,18 @@ fn spawn_stream_worker(
         };
         let mut last_partial = String::new();
         let evs = session.push(&initial);
-        handle_worker_events(&state, &worker_lang, evs, &mut result.commits, &mut last_partial, true);
+        handle_worker_events(&state, update_lang.as_deref(), evs, &mut result.commits, &mut last_partial, true);
         loop {
             match cmd_rx.recv() {
                 Ok(StreamCmd::Audio(chunk)) => {
                     let evs = session.push(&chunk);
-                    handle_worker_events(&state, &worker_lang, evs, &mut result.commits, &mut last_partial, true);
+                    handle_worker_events(&state, update_lang.as_deref(), evs, &mut result.commits, &mut last_partial, true);
                 }
                 Ok(StreamCmd::Finish) | Err(_) => break,
             }
         }
         let evs = session.finish();
-        handle_worker_events(&state, &worker_lang, evs, &mut result.commits, &mut last_partial, false);
+        handle_worker_events(&state, update_lang.as_deref(), evs, &mut result.commits, &mut last_partial, false);
         let _ = res_tx.send(result);
     });
     match spawned {
@@ -378,9 +303,14 @@ fn spawn_stream_worker(
     }
 }
 
+enum AutoLiveMode {
+    Fixed { lang: String, src_code: String, pack: String },
+    Auto { candidates: Vec<(String, &'static str)> },
+}
+
 struct AutoLive {
     state: Arc<AppState>,
-    candidates: Vec<(String, &'static str)>,
+    mode: AutoLiveMode,
     tgt_code: String,
     voice: String,
     beam: usize,
@@ -394,8 +324,23 @@ struct AutoLive {
 }
 
 impl AutoLive {
+    fn is_auto(&self) -> bool {
+        matches!(self.mode, AutoLiveMode::Auto { .. })
+    }
+
+    fn candidates(&self) -> &[(String, &'static str)] {
+        match &self.mode {
+            AutoLiveMode::Auto { candidates } => candidates,
+            AutoLiveMode::Fixed { .. } => &[],
+        }
+    }
+
     fn detect(&self, audio: &[f32]) -> Option<(String, f32)> {
-        let names: Vec<&str> = self.candidates.iter().map(|(l, _)| l.as_str()).collect();
+        let cands = self.candidates();
+        if cands.is_empty() {
+            return None;
+        }
+        let names: Vec<&str> = cands.iter().map(|(l, _)| l.as_str()).collect();
         match self.state.asr.detect_language(audio, &names) {
             Ok(v) => v,
             Err(e) => {
@@ -405,12 +350,17 @@ impl AutoLive {
         }
     }
 
-    fn pack_for(&self, lang: &str) -> Option<&'static str> {
-        self.candidates.iter().find(|(l, _)| l == lang).map(|(_, p)| *p)
+    fn pack_for(&self, lang: &str) -> Option<String> {
+        match &self.mode {
+            AutoLiveMode::Fixed { pack, .. } => Some(pack.clone()),
+            AutoLiveMode::Auto { candidates } => candidates
+                .iter()
+                .find(|(l, _)| l == lang)
+                .map(|(_, p)| p.to_string()),
+        }
     }
 
-    fn start_stream(&self, seg: &mut AutoSeg, lang: String, prob: f32) {
-        let Some(pack) = self.pack_for(&lang) else { return };
+    fn start_stream(&self, seg: &mut AutoSeg, lang: String, pack: &str, update_lang: Option<String>, prob: f32) {
         let models = match self.state.asr.load_pack(pack) {
             Ok(m) => m,
             Err(e) => {
@@ -419,7 +369,7 @@ impl AutoLive {
             }
         };
         let initial = seg.buf.clone();
-        if let Some((tx, rx)) = spawn_stream_worker(self.state.clone(), models, lang.clone(), self.beam, initial) {
+        if let Some((tx, rx)) = spawn_stream_worker(self.state.clone(), models, lang.clone(), self.beam, initial, update_lang) {
             seg.stream = Some(StreamHandle { tx, rx, lang, prob });
         }
     }
@@ -450,13 +400,22 @@ impl AutoLive {
             }
             if let Some(st) = &seg.stream {
                 let _ = st.tx.send(StreamCmd::Audio(chunk.to_vec()));
-            } else if seg.voiced >= STREAM_LID_AT && seg.voiced >= seg.next_lid_at {
-                seg.next_lid_at = seg.voiced + LID_RETRY;
-                if let Some((lang, prob)) = self.detect(&seg.buf) {
-                    if prob >= 0.45 || seg.voiced >= LID_FORCE_AT {
-                        self.start_stream(&mut seg, lang, prob);
+            } else if self.is_auto() {
+                if seg.voiced >= STREAM_LID_AT && seg.voiced >= seg.next_lid_at {
+                    seg.next_lid_at = seg.voiced + LID_RETRY;
+                    if let Some((lang, prob)) = self.detect(&seg.buf) {
+                        if prob >= 0.45 || seg.voiced >= LID_FORCE_AT {
+                            if let Some(pack) = self.pack_for(&lang) {
+                                let update = if self.is_auto() { Some(lang.clone()) } else { None };
+                                self.start_stream(&mut seg, lang, &pack, update, prob);
+                            }
+                        }
                     }
                 }
+            } else if let AutoLiveMode::Fixed { lang, pack, .. } = &self.mode {
+                let lang = lang.clone();
+                let pack = pack.clone();
+                self.start_stream(&mut seg, lang, &pack, None, 1.0);
             }
             if seg.quiet >= END_SILENCE || seg.buf.len() >= MAX_SEG {
                 self.finish_segment(seg);
@@ -471,14 +430,20 @@ impl AutoLive {
             let mut buf = Vec::with_capacity(pre.len() + chunk.len());
             buf.extend_from_slice(&pre);
             buf.extend_from_slice(chunk);
-            self.seg = Some(AutoSeg {
+            let mut seg = AutoSeg {
                 buf,
                 start_sample,
                 voiced: chunk.len(),
                 quiet: 0,
                 next_lid_at: STREAM_LID_AT,
                 stream: None,
-            });
+            };
+            if let AutoLiveMode::Fixed { lang, pack, .. } = &self.mode {
+                let lang = lang.clone();
+                let pack = pack.clone();
+                self.start_stream(&mut seg, lang, &pack, None, 1.0);
+            }
+            self.seg = Some(seg);
         } else {
             self.pre_roll.extend_from_slice(chunk);
             if self.pre_roll.len() > PRE_ROLL {
@@ -488,7 +453,13 @@ impl AutoLive {
         }
     }
 
-    fn emit_commits(&self, commits: &[Vec<Word>], lang: &str, offset_s: f64) -> bool {
+    fn emit_commits(
+        &self,
+        commits: &[Vec<Word>],
+        job_src: &str,
+        detected: Option<&str>,
+        offset_s: f64,
+    ) -> bool {
         let mut any = false;
         for words in commits {
             let text = words_to_text(words).trim().to_string();
@@ -504,7 +475,7 @@ impl AutoLive {
                 end_ms = start_ms + 400;
             }
             any = true;
-            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, "auto", Some(lang), &self.tgt_code, &self.voice);
+            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, job_src, detected, &self.tgt_code, &self.voice);
         }
         any
     }
@@ -515,6 +486,8 @@ impl AutoLive {
                 let _ = st.tx.send(StreamCmd::Finish);
                 let _ = st.rx.recv_timeout(Duration::from_secs(2));
             }
+            self.state.preview.on_commit("");
+            pipeline::emit_preview_idle(&self.state);
             emit_partial(&self.state, String::new(), None);
             return;
         }
@@ -523,13 +496,24 @@ impl AutoLive {
             let res = st.rx.recv_timeout(Duration::from_secs(8)).ok();
             (st.lang, st.prob, res)
         });
-        let final_det = self.detect(&seg.buf);
-        let chosen: Option<(String, f32)> = match (&final_det, &stream_result) {
-            (Some((lang, prob)), _) => Some((lang.clone(), *prob)),
-            (None, Some((lang, prob, _))) => Some((lang.clone(), *prob)),
-            _ => None,
+        let (chosen, job_src, detected): (Option<(String, f32)>, String, Option<String>) = match &self.mode {
+            AutoLiveMode::Fixed { lang, src_code, .. } => (Some((lang.clone(), 1.0)), src_code.clone(), None),
+            AutoLiveMode::Auto { .. } => {
+                let final_det = self.detect(&seg.buf);
+                let chosen = match (&final_det, &stream_result) {
+                    (Some((lang, prob)), _) => Some((lang.clone(), *prob)),
+                    (None, Some((lang, prob, _))) => Some((lang.clone(), *prob)),
+                    _ => None,
+                };
+                match chosen {
+                    Some((lang, prob)) => (Some((lang.clone(), prob)), "auto".to_string(), Some(lang)),
+                    None => (None, "auto".to_string(), None),
+                }
+            }
         };
         let Some((chosen_lang, _)) = chosen else {
+            self.state.preview.on_commit("");
+            pipeline::emit_preview_idle(&self.state);
             emit_partial(&self.state, String::new(), None);
             return;
         };
@@ -537,14 +521,14 @@ impl AutoLive {
         let mut emitted = false;
         if let Some((stream_lang, _, Some(res))) = &stream_result {
             if res.error.is_none() && stream_lang == &chosen_lang {
-                emitted = self.emit_commits(&res.commits, &chosen_lang, offset_s);
+                emitted = self.emit_commits(&res.commits, &job_src, detected.as_deref(), offset_s);
             }
         }
         if !emitted {
             // Offline full-context pass on the utterance with the final language (also used when the
             // language guessed during streaming turned out different at the end of the utterance).
             if let Some(pack) = self.pack_for(&chosen_lang) {
-                match self.state.asr.transcribe(pack, &chosen_lang, &seg.buf, |_| {}) {
+                match self.state.asr.transcribe(&pack, &chosen_lang, &seg.buf, |_| {}) {
                     Ok(blocks) => {
                         for b in blocks {
                             let text = b.text.trim().to_string();
@@ -558,14 +542,24 @@ impl AutoLive {
                             if end_ms <= start_ms {
                                 end_ms = start_ms + 400;
                             }
-                            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, "auto", Some(&chosen_lang), &self.tgt_code, &self.voice);
+                            pipeline::on_live_commit(
+                                &self.state,
+                                text,
+                                start_ms,
+                                end_ms,
+                                &job_src,
+                                detected.as_deref(),
+                                &self.tgt_code,
+                                &self.voice,
+                            );
                         }
                     }
-                    Err(e) => eprintln!("bamboo auto-transcribe: {e:#}"),
+                    Err(e) => eprintln!("bamboo live-transcribe: {e:#}"),
                 }
             }
         }
         emit_partial(&self.state, String::new(), None);
+        self.state.preview.set_partial("");
     }
 
     fn finish(&mut self) {
@@ -573,28 +567,39 @@ impl AutoLive {
         if let Some(seg) = self.seg.take() {
             self.finish_segment(seg);
         } else {
+            self.state.preview.set_partial("");
             emit_partial(&self.state, String::new(), None);
         }
     }
 }
 
-fn run_auto_session(
+fn run_live_session(
     state: &Arc<AppState>,
     session_id: &str,
+    auto: bool,
+    pack: &str,
+    src_code: &str,
     tgt_code: &str,
     voice: &str,
     beam: usize,
     rx: mpsc::Receiver<LiveMsg>,
 ) -> Result<(), String> {
-    let candidates = state.asr.candidates();
-    if candidates.is_empty() {
-        return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
-    }
+    let mode = if auto {
+        let candidates = state.asr.candidates();
+        if candidates.is_empty() {
+            return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
+        }
+        AutoLiveMode::Auto { candidates }
+    } else {
+        // Load the fixed pack up front so the first utterance's streaming worker starts immediately.
+        state.asr.load_pack(pack).map_err(|e| format!("{e:#}"))?;
+        AutoLiveMode::Fixed { lang: src_code.to_string(), src_code: src_code.to_string(), pack: pack.to_string() }
+    };
     let vad_bytes = state.asr.vad_bytes().map_err(|e| format!("{e:#}"))?;
     let vad = Vad::from_onnx(&vad_bytes).map_err(|e| format!("Silero VAD: {e}"))?;
     let mut live = AutoLive {
         state: state.clone(),
-        candidates,
+        mode,
         tgt_code: tgt_code.to_string(),
         voice: voice.to_string(),
         beam,

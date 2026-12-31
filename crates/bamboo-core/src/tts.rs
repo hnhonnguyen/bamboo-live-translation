@@ -78,6 +78,11 @@ impl TtsService {
         Ok(tx)
     }
 
+    /// Start the worker thread and load VietTiny in the background (first synthesis is much faster after this).
+    pub fn warmup(&self) {
+        let _ = self.worker();
+    }
+
     /// Start synthesizing `text` with a VietTiny voice id (e.g. `hai_dang`). Chunks arrive on the returned channel.
     pub fn stream(&self, text: &str, voice: &str) -> Result<Receiver<TtsEvent>> {
         let voice = if viet_voice(voice).is_some() { voice } else { "hai_dang" };

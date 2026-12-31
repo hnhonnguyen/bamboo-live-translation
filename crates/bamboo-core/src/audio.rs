@@ -134,19 +134,30 @@ pub fn write_wav(path: &Path, pcm: &[f32], sample_rate: u32) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut w = hound::WavWriter::create(path, spec).with_context(|| format!("create {}", path.display()))?;
-    for &x in pcm {
-        let v = (x.clamp(-1.0, 1.0) * 32767.0) as i16;
-        w.write_sample(v)?;
+    // Write to a sibling temp file and rename atomically so the audio player never opens a
+    // half-written session WAV while it keeps growing with each streamed sentence.
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("wav");
+    let tmp = path.with_extension(format!("{ext}.part"));
+    let res = (|| -> Result<()> {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&tmp, spec).with_context(|| format!("create {}", tmp.display()))?;
+        for &x in pcm {
+            let v = (x.clamp(-1.0, 1.0) * 32767.0) as i16;
+            w.write_sample(v)?;
+        }
+        w.finalize()?;
+        std::fs::rename(&tmp, path).with_context(|| format!("rename {}", path.display()))?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    w.finalize()?;
-    Ok(())
+    res
 }
 
 /// Read a 16-bit WAV (used for macOS `say` output) to mono f32.

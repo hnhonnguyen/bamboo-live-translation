@@ -1,6 +1,7 @@
 //! Shared application state for the FFI core: settings, jobs, event sink.
 
 use crate::live::LiveMsg;
+use crate::pipeline::PreviewHub;
 use bamboo_core::asr::AsrService;
 use bamboo_core::mt::MtEngine;
 use bamboo_core::paths::{data_dir, model_status, ModelPaths, ModelStatus, SayVoiceInfo};
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CString};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
@@ -230,6 +231,10 @@ pub struct AppState {
     pub live_session_id: Mutex<Option<String>>,
     /// In-memory 24 kHz TTS samples of each live session while its single WAV keeps growing.
     pub session_pcm: Mutex<HashMap<String, Vec<f32>>>,
+    /// Draft translation of the live utterance being spoken (so translation runs while listening).
+    pub preview: Arc<PreviewHub>,
+    /// Number of final (non-draft) translations waiting for or using the MT context; draft translation yields to them.
+    pub mt_final_waiters: AtomicUsize,
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub counter: AtomicU64,
     pub say_voices: Mutex<Vec<SayVoiceInfo>>,
@@ -268,7 +273,7 @@ impl AppState {
             order.push(job.id.clone());
             jobs.insert(job.id.clone(), job);
         }
-        Arc::new(Self {
+        let state = Arc::new(Self {
             asr: Arc::new(AsrService::new(paths.clone())),
             tts: Arc::new(TtsService::new(paths.tts_repo())),
             mt: Mutex::new(MtSlot { path: None, engine: None }),
@@ -282,12 +287,22 @@ impl AppState {
             live_source: Mutex::new(("mic".to_string(), "Mic trực tiếp".to_string())),
             live_session_id: Mutex::new(None),
             session_pcm: Mutex::new(HashMap::new()),
+            preview: Arc::new(PreviewHub::new()),
+            mt_final_waiters: AtomicUsize::new(0),
             downloads: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(1),
             say_voices: Mutex::new(Vec::new()),
             save_lock: Mutex::new(()),
             sink,
-        })
+        });
+        // Warm up Hy-MT2 and VietTiny-TTS in the background so the first live translation is fast.
+        // Only start the TTS worker when its files are present: a worker started without models would
+        // keep its initial load error even after the user downloads them in the Models drawer.
+        if state.paths.tts_ready() {
+            state.tts.warmup();
+        }
+        crate::pipeline::warmup_mt(state.clone());
+        state
     }
 
     pub fn next_id(&self) -> String {

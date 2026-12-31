@@ -204,6 +204,13 @@ struct LiveUpdateEvent: Codable {
     var lang: String?
 }
 
+struct PreviewEvent: Codable {
+    var source: String?
+    var translation: String?
+    var status: String?
+    var error: String?
+}
+
 struct APIResult<T: Decodable>: Decodable {
     var ok: Bool
     var data: T?

@@ -49,6 +49,8 @@ final class AppModel: ObservableObject {
     @Published var livePartial = ""
     /// Language detected for the in-progress auto-language utterance (nil in fixed-language mode).
     @Published var livePartialLang: String?
+    /// Draft translation of the utterance currently being spoken (translated while still listening).
+    @Published var livePartialTranslation = ""
     /// Selected step-1 capture source (microphone by default).
     @Published var inputSource: LiveInputSource = .mic
     /// Shown in the live panel when system capture started but no sound was received (e.g. TCC denied).
@@ -410,10 +412,12 @@ final class AppModel: ObservableObject {
                 liveSessionId = s.session_id
                 livePartial = ""
                 livePartialLang = nil
+                livePartialTranslation = ""
                 if let err = startCapture(for: inputSource) {
                     liveActive = false
                     livePartial = ""
                     livePartialLang = nil
+                    livePartialTranslation = ""
                     systemAudioHint = nil
                     resetLevel()
                     mic.stop()
@@ -426,6 +430,7 @@ final class AppModel: ObservableObject {
                 liveSessionId = nil
                 livePartial = ""
                 livePartialLang = nil
+                livePartialTranslation = ""
                 systemAudioHint = nil
                 resetLevel()
                 mic.stop()
@@ -439,6 +444,16 @@ final class AppModel: ObservableObject {
             if let u = try? decoder.decode(LiveUpdateEvent.self, from: payload) {
                 livePartial = u.partial
                 livePartialLang = u.partial.isEmpty ? nil : u.lang
+                if u.partial.isEmpty { livePartialTranslation = "" }
+            }
+
+        case "live-preview":
+            if let p = try? decoder.decode(PreviewEvent.self, from: payload) {
+                if p.status == "idle" || p.status == "error" {
+                    livePartialTranslation = ""
+                } else {
+                    livePartialTranslation = p.translation ?? ""
+                }
             }
 
         default:
@@ -447,23 +462,27 @@ final class AppModel: ObservableObject {
     }
 
     private func maybeAutoPlay(_ job: Job, old: Job?) {
-        // Live session sentences are stitched into ONE growing WAV: resume playback at the start of the
-        // sentence that just finished, instead of replaying the whole file from the beginning.
+        // Live session TTS is streamed sentence by sentence into ONE growing WAV: enqueue each new cue as
+        // soon as it is synthesized (the first sentence starts playing while later ones are still generated).
         if let sid = job.session_id {
-            guard job.tts.status == .done, let path = job.session_audio_path else { return }
-            let becameDone = old?.tts.status != .done || old?.session_audio_ms != job.session_audio_ms
-            guard becameDone, settings.auto_speak else { return }
+            guard settings.auto_speak, let path = job.session_audio_path,
+                  FileManager.default.fileExists(atPath: path) else { return }
+            let oldCount = old?.tts_cues?.count ?? 0
+            let cues = job.tts_cues ?? []
+            guard cues.count > oldCount else { return }
+            let totalCues = jobs.filter { $0.session_id == sid }.reduce(0) { $0 + (($1.tts_cues ?? []).count) }
+            let base = totalCues - cues.count
             // Queue the new sentence after the ones still being spoken — every sentence is read completely.
-            let startMs = Double(job.tts_cues?.first?.start_ms ?? 0)
-            let endMs = Double(job.tts_cues?.last?.end_ms ?? 0)
-            let doneCount = jobs.filter { $0.session_id == sid && !(($0.tts_cues ?? []).isEmpty) }.count
-            player.enqueue(
-                id: "session:\(sid)",
-                url: URL(fileURLWithPath: path),
-                startMs: startMs,
-                endMs: endMs,
-                label: "Câu \(max(1, doneCount))"
-            )
+            for i in oldCount..<cues.count {
+                let cue = cues[i]
+                player.enqueue(
+                    id: "session:\(sid)",
+                    url: URL(fileURLWithPath: path),
+                    startMs: Double(cue.start_ms),
+                    endMs: Double(cue.end_ms),
+                    label: "Câu \(max(1, base + i + 1))"
+                )
+            }
             return
         }
         guard job.tts.status == .done, let path = job.audio_path else { return }
@@ -593,6 +612,7 @@ final class AppModel: ObservableObject {
         mic.stop()
         systemCapture.stop()
         liveActive = false
+        livePartialTranslation = ""
         resetLevel()
         systemAudioHint = nil
         do {
