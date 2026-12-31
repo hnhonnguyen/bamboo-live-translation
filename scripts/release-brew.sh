@@ -71,24 +71,24 @@ cask "${CASK_NAME}" do
 end
 EOF
 
-# Publish the DMG asset in the public tap repo release (source repo can stay private).
-if gh release view "v${VERSION}" -R "$TAP_REPO" >/dev/null 2>&1; then
-  gh release upload "v${VERSION}" "$DMG" -R "$TAP_REPO" --clobber
-else
-  NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew install --cask %s\n```' "$VERSION" "$TAP_REF" "$CASK_NAME")"
-  gh release create "v${VERSION}" "$DMG" -R "$TAP_REPO" --title "Bamboo Live Translation v${VERSION}" --notes "$NOTES" >/dev/null
-fi
-
+# Push the cask first so a brand-new empty tap repo has a main branch before creating a release.
 echo "==> Pushing cask"
 git -C "$TAP_DIR" add "Casks/${CASK_NAME}.rb"
 if ! git -C "$TAP_DIR" diff --cached --quiet; then
   git -C "$TAP_DIR" commit -m "Update ${CASK_NAME} to ${VERSION}" >/dev/null
-  git -C "$TAP_DIR" push -u origin main >/dev/null 2>&1 || {
-    git -C "$TAP_DIR" pull --rebase origin main >/dev/null 2>&1 || true
-    git -C "$TAP_DIR" push -u origin main
-  }
+  git -C "$TAP_DIR" pull --rebase origin main >/dev/null 2>&1 || true
+  git -C "$TAP_DIR" push -u origin main
 else
   echo "    cask already up to date"
+fi
+
+# Publish the DMG asset in the public tap repo release (source repo can stay private).
+echo "==> Publishing release v${VERSION}"
+if gh release view "v${VERSION}" -R "$TAP_REPO" >/dev/null 2>&1; then
+  gh release upload "v${VERSION}" "$DMG" -R "$TAP_REPO" --clobber
+else
+  NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew install --cask %s\n```' "$VERSION" "$TAP_REF" "$CASK_NAME")"
+  gh release create "v${VERSION}" "$DMG" -R "$TAP_REPO" --title "Bamboo Live Translation v${VERSION}" --notes "$NOTES"
 fi
 
 echo
