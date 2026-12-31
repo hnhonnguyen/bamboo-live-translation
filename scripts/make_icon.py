@@ -292,33 +292,37 @@ def draw_twig(layer, p0, p1, p2, width_logical, color=(58, 138, 94)):
 
 
 def draw_wave(layer, glow_layer):
-    # Horizontally mirrored (left/right) envelope, anchored at the bottom (not top/bottom symmetric).
-    heights = [52, 90, 128, 156, 128, 90, 52]
-    bar_w, gap = 34, 25
+    # Classic audio waveform: every bar is mirrored above/below the centre line (horizontal
+    # symmetry), while the amplitude sequence across the first and second halves differs
+    # (no left/right mirroring), like a real recorded signal.
+    heights = [52, 96, 144, 84, 116, 152, 78, 122, 46]
+    bar_w, gap = 32, 21
+    center_y = 812
     total = len(heights) * bar_w + (len(heights) - 1) * gap
     x = (S - total) / 2
-    base_y = 900
     for hgt in heights:
         x0 = int(round(p(x)))
         x1 = int(round(p(x + bar_w)))
-        y0 = int(round(p(base_y - hgt)))
-        y1 = int(round(p(base_y)))
+        y0 = int(round(p(center_y - hgt / 2.0)))
+        y1 = int(round(p(center_y + hgt / 2.0)))
         w, h = x1 - x0, y1 - y0
         radius = int(p(bar_w / 2))
         mask = Image.new("L", (w, h), 0)
         ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=255)
-        # Vertical white -> mint gradient.
-        t = np.linspace(0.0, 1.0, h, dtype=np.float32)
-        c0 = np.array([252, 255, 252], dtype=np.float32)
-        c1 = np.array([136, 236, 196], dtype=np.float32)
+        # Vertical gradient mirrored around the middle of each bar (bright centre -> mint edges).
         arr = np.zeros((h, w, 4), dtype=np.uint8)
-        for k in range(3):
-            col = c0[k] * (1 - t) + c1[k] * t
-            arr[..., k] = np.broadcast_to(col[:, None], (h, w)).astype(np.uint8)
+        ty = np.linspace(0.0, 1.0, h, dtype=np.float32)
+        edge = np.array([166, 243, 206], dtype=np.float32)
+        mid = np.array([255, 255, 252], dtype=np.float32)
+        # 0 at edges, 1 at centre (compact glow)
+        k = 1.0 - np.abs(ty - 0.5) * 2.0
+        k = np.clip(k, 0.0, 1.0) ** 0.8
+        for ch in range(3):
+            col = edge[ch] + (mid[ch] - edge[ch]) * k
+            arr[..., ch] = np.broadcast_to(col[:, None], (h, w)).astype(np.uint8)
         arr[..., 3] = np.asarray(mask)
         sprite = Image.fromarray(arr, "RGBA")
 
-        # Glow copy (blurred).
         blurred = sprite.filter(ImageFilter.GaussianBlur(p(9)))
         glow_layer.alpha_composite(blurred, dest=(x0, y0))
         layer.alpha_composite(sprite, dest=(x0, y0))
@@ -425,10 +429,9 @@ def render_master():
     glow_col = Image.new("RGBA", (N, N), (86, 240, 190, 255))
     glow_col.putalpha(glow.getchannel("A").point(lambda v: int(v * 0.68)))
     base = Image.alpha_composite(base, glow_col.filter(ImageFilter.GaussianBlur(p(14))))
-    # Subtle dark separation shadow for the bars.
+    # Symmetric soft dark separation halo for the bars (no vertical offset).
     bar_shadow = Image.new("RGBA", (N, N), (1, 20, 18, 255))
-    bar_shadow.putalpha(wave.getchannel("A").filter(ImageFilter.GaussianBlur(p(6))).point(lambda v: int(v * 0.56)))
-    bar_shadow = ImageChops.offset(bar_shadow, 0, int(p(5)))
+    bar_shadow.putalpha(wave.getchannel("A").filter(ImageFilter.GaussianBlur(p(6))).point(lambda v: int(v * 0.50)))
     base = Image.alpha_composite(base, bar_shadow)
     base = Image.alpha_composite(base, wave)
 
