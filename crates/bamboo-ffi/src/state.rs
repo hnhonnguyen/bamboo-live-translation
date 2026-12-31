@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_void, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// Bridge back to the host (Swift) for asynchronous events.
 #[derive(Clone, Copy)]
@@ -235,6 +235,11 @@ pub struct AppState {
     pub preview: Arc<PreviewHub>,
     /// Number of final (non-draft) translations waiting for or using the MT context; draft translation yields to them.
     pub mt_final_waiters: AtomicUsize,
+    /// Monotonic sequence assigned to live sentences at commit time; live jobs translate + synthesize
+    /// strictly in this order so TTS cues and playback preserve sentence order.
+    pub live_seq: AtomicU64,
+    pub live_turn: Mutex<u64>,
+    pub live_turn_cv: Condvar,
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub counter: AtomicU64,
     pub say_voices: Mutex<Vec<SayVoiceInfo>>,
@@ -289,6 +294,9 @@ impl AppState {
             session_pcm: Mutex::new(HashMap::new()),
             preview: Arc::new(PreviewHub::new()),
             mt_final_waiters: AtomicUsize::new(0),
+            live_seq: AtomicU64::new(0),
+            live_turn: Mutex::new(0),
+            live_turn_cv: Condvar::new(),
             downloads: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(1),
             say_voices: Mutex::new(Vec::new()),

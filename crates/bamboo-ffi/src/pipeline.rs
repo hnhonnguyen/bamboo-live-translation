@@ -519,9 +519,34 @@ pub fn translate_job(state: &Arc<AppState>, job_id: &str) {
     }
 }
 
+/// Blocks until every earlier-committed live job has finished translating and synthesizing.
+struct LiveOrderGuard<'a> {
+    state: &'a AppState,
+}
+
+impl<'a> LiveOrderGuard<'a> {
+    fn wait(state: &'a AppState, seq: u64) -> Self {
+        let mut turn = state.live_turn.lock().unwrap();
+        while *turn != seq {
+            turn = state.live_turn_cv.wait(turn).unwrap();
+        }
+        Self { state }
+    }
+}
+
+impl Drop for LiveOrderGuard<'_> {
+    fn drop(&mut self) {
+        let mut turn = self.state.live_turn.lock().unwrap();
+        *turn += 1;
+        self.state.live_turn_cv.notify_all();
+    }
+}
+
 /// Live sentence: reuse the draft translation of the utterance when its text matches, otherwise
-/// translate normally. Blocks the calling thread.
-pub fn translate_live_job(state: &Arc<AppState>, job_id: &str) {
+/// translate normally. Blocks the calling thread. Jobs are strictly ordered by commit sequence so
+/// newer sentences never overtake older ones in TTS synthesis / playback.
+pub fn translate_live_job(state: &Arc<AppState>, job_id: &str, seq: u64) {
+    let _order = LiveOrderGuard::wait(state, seq);
     let outcome = {
         let _guard = FinalWaitGuard::new(state);
         let job = state.job(job_id);
@@ -1130,7 +1155,8 @@ pub fn on_live_commit(
     state.insert_job(job);
     let state2 = state.clone();
     let id2 = id.clone();
-    spawn_named("bamboo-translate-live", move || translate_live_job(&state2, &id2));
+    let seq = state.live_seq.fetch_add(1, Ordering::SeqCst);
+    spawn_named("bamboo-translate-live", move || translate_live_job(&state2, &id2, seq));
 }
 
 #[cfg(test)]
