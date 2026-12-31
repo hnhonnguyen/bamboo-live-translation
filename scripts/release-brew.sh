@@ -14,7 +14,7 @@ TAP_SHORT="${TAP_REPO_NAME#homebrew-}"
 TAP_REF="${TAP_OWNER}/${TAP_SHORT}"
 CASK_NAME="bamboo-live-translation"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' app/Info.plist)"
-ASSET="Bamboo-Live-Translation-${VERSION}.dmg"
+ASSET="Bamboo-Live-Translation-${VERSION}-arm64.dmg"
 DMG="$ROOT/build/$ASSET"
 
 echo "==> Building Bamboo Live Translation $VERSION"
@@ -49,7 +49,7 @@ cask "${CASK_NAME}" do
   version "${VERSION}"
   sha256 "${SHA}"
 
-  url "https://github.com/${TAP_REPO}/releases/download/v#{version}/Bamboo-Live-Translation-#{version}.dmg"
+  url "https://github.com/${TAP_REPO}/releases/download/v#{version}/Bamboo-Live-Translation-#{version}-arm64.dmg"
   name "Bamboo Live Translation"
   desc "On-device live speech translation (TinyASR + Hy-MT2 + TTS)"
   homepage "https://github.com/hnhonnguyen/bamboo-live-translation"
@@ -84,15 +84,17 @@ fi
 
 # Publish the DMG asset in the public tap repo release (source repo can stay private).
 echo "==> Publishing release v${VERSION}"
+NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew trust %s\nbrew install --cask %s\n```' "$VERSION" "$TAP_REF" "$TAP_REF" "$CASK_NAME")"
 if gh release view "v${VERSION}" -R "$TAP_REPO" >/dev/null 2>&1; then
   gh release upload "v${VERSION}" "$DMG" -R "$TAP_REPO" --clobber
+  gh release edit "v${VERSION}" -R "$TAP_REPO" --notes "$NOTES" >/dev/null
 else
-  NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew trust %s\nbrew install --cask %s\n```' "$VERSION" "$TAP_REF" "$TAP_REF" "$CASK_NAME")"
   gh release create "v${VERSION}" "$DMG" -R "$TAP_REPO" --title "Bamboo Live Translation v${VERSION}" --notes "$NOTES"
 fi
 
 echo
 echo "Homebrew release ready:"
 echo "  brew tap ${TAP_REF}"
+echo "  brew trust ${TAP_REF}"
 echo "  brew install --cask ${CASK_NAME}"
 echo "Release: https://github.com/${TAP_REPO}/releases/tag/v${VERSION}"
