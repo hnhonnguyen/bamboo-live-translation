@@ -132,10 +132,10 @@ cargo build --release -p bamboo-cli
 
 | Thành phần | Giấy phép |
 |---|---|
-| TinyASR (Telegram / Dmytro Karaush) | Apache-2.0 |
-| Hy-MT2-1.8B GGUF (Tencent Hunyuan) | Apache-2.0 |
-| VietTiny-TTS (quzanh1130) | Apache-2.0 |
-| llama.cpp · ONNX Runtime · QuickJS | MIT |
-| Symphonia | MPL-2.0 |
+| [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) ([Telegram](https://telegram.org) / [Dmytro Karaush](https://github.com/dkaraush/tinyasr)) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [Hy-MT2-1.8B GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) (Tencent Hunyuan) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [VietTiny-TTS](https://huggingface.co/quzanh1130/VietTiny-TTS) (quzanh1130) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [QuickJS](https://github.com/quickjs-ng/quickjs) | [MIT](https://opensource.org/license/mit) |
+| [Symphonia](https://github.com/pdeljanov/Symphonia) | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/) |
 
-Dự án phát hành theo giấy phép **MIT**.
+Dự án phát hành theo giấy phép [**MIT**](https://opensource.org/license/mit).
