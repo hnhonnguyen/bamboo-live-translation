@@ -371,10 +371,6 @@ struct DialoguePaneView: View {
                 sourceBox.value = ""
                 model.submitSource(text)
             }
-            Text("Gõ văn bản nguồn → bỏ qua nhận dạng, dùng nguyên văn làm bản gốc · Thả tệp wav / mp3 / m4a vào cửa sổ để dịch cả tệp.")
-                .font(uiFont(11))
-                .foregroundColor(Palette.ink4)
-                .lineSpacing(1.5)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -1045,8 +1041,7 @@ struct AudioPaneView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if draftOnly {
-                        Text("Đang nghe — câu đầu tiên sẽ hiện ở khung bên trái và được đọc ngay khi bạn ngắt hơi.")
-                            .placeholderStyle()
+                        Text("Đang nghe…").placeholderStyle()
                     } else if let session {
                         if session.jobs.isEmpty {
                             Text(sessionEmptyText).placeholderStyle()
@@ -1074,13 +1069,6 @@ struct AudioPaneView: View {
                                 ForEach(session.jobs.filter { $0.tts.status == .error }) { j in
                                     ErrorBoxView(message: j.tts.error ?? "Lỗi đọc thành tiếng", soft: true)
                                 }
-                                if session.ttsAudioMs > 0 {
-                                    Text("Cả phiên là 1 tệp âm thanh: từng câu được xếp hàng và đọc lần lượt, không cắt ngang câu đang đọc. Xuất WAV / SRT (realtime hoặc sync) ở nút “Xuất”.")
-                                        .font(uiFont(11))
-                                        .lineSpacing(2)
-                                        .foregroundColor(Palette.ink4)
-                                        .padding(.top, 2)
-                                }
                             }
                         }
                     } else if let job, job.tts.status == .done, job.audio_path != nil {
@@ -1088,9 +1076,7 @@ struct AudioPaneView: View {
                     } else {
                         StepContentView(
                             step: StepView(status: job?.tts.status ?? .skipped, text: "", error: job?.tts.error),
-                            empty: job == nil
-                                ? "Âm thanh đọc bản dịch sẽ xuất hiện ở đây. Bạn có thể gõ văn bản đích bên dưới để đọc trực tiếp."
-                                : "Chưa có giọng đọc"
+                            empty: "Chưa có giọng đọc"
                         )
                     }
                     if let job, job.tts.status == .done, let err = job.tts.error {
@@ -1121,9 +1107,6 @@ struct AudioPaneView: View {
                     targetBox.value = ""
                     model.submitTarget(text)
                 }
-                Text("Gõ văn bản đích → chỉ đọc thành tiếng, không cần nhận dạng hay dịch.")
-                    .font(uiFont(11))
-                    .foregroundColor(Palette.ink4)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -1141,9 +1124,7 @@ struct AudioPaneView: View {
     }
 
     private var sessionEmptyText: String {
-        model.liveActive
-            ? "Từng câu sẽ được đọc thành tiếng ngay khi dịch xong."
-            : "Phiên nghe này chưa có câu nào."
+        "Phiên nghe này chưa có câu nào."
     }
 }
 
