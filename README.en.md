@@ -1,0 +1,146 @@
+<p align="center">
+  <img src="app/Resources/icon-256.png" width="120" alt="Bamboo Live Translation">
+</p>
+
+<h1 align="center">Bamboo Live Translation</h1>
+<p align="center">
+  <strong>On-device live translation for macOS</strong><br>
+  TinyASR → Hy-MT2 → VietTiny-TTS · SwiftUI · Rust · Apple Liquid Glass
+</p>
+
+<p align="center">
+  <a href="README.en.md"><b>English</b></a> · <a href="README.md">Tiếng Việt</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-14.2%2B-16375C?style=flat-square" alt="macOS 14.2+">
+  <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-8FCF42?style=flat-square" alt="Apple Silicon">
+  <img src="https://img.shields.io/badge/Homebrew-cask-F0A020?style=flat-square" alt="Homebrew Cask">
+  <img src="https://img.shields.io/badge/License-MIT-16375C?style=flat-square" alt="MIT">
+</p>
+
+![Bamboo Live Translation interface](docs/screenshot.en.png)
+
+## Overview
+
+Bamboo Live Translation is a **100% on-device** live translation app for Apple Silicon: speech recognition with **TinyASR**, translation with **Hy-MT2** (llama.cpp Metal), and speech synthesis with **VietTiny-TTS** / macOS `say`. No cloud, no WebView, no data leaves your Mac.
+
+## Features
+
+- **Live translation** from the microphone, system audio, or audio files.
+- **Text input** for direct translation or text-to-speech.
+- **38 languages**, with natural voices for Vietnamese and English.
+- **Automatic language detection** per sentence — mix multiple languages in one conversation.
+- **Translations appear while you speak**, without waiting for the sentence to finish.
+- **Seamless speech playback** with a queue that never cuts off the current sentence; a snap-to-step speed slider from 0.25× to 3×.
+- **Per-session history** — review the full conversation and replay the dubbed audio.
+- **Audio and SRT export** — both realtime and source-timestamp-aligned (Sync SRT).
+- **3 themes**: Light, Dark, and Transparent.
+- **Bilingual interface** — switch between Vietnamese and English in Settings.
+- **In-app model manager** — download, update, and choose models easily.
+- **Fully offline**, with all data stored on your Mac.
+
+## Installation
+
+### Homebrew (recommended)
+
+```bash
+brew tap hnhonnguyen/bamboo
+brew trust hnhonnguyen/bamboo
+brew install --cask bamboo-live-translation
+```
+
+Upgrade / uninstall:
+
+```bash
+brew upgrade --cask bamboo-live-translation
+brew uninstall --cask bamboo-live-translation
+```
+
+> DMG releases are hosted in the public tap repository `hnhonnguyen/homebrew-bamboo`. Recent Homebrew versions require `brew trust` for third-party taps.
+
+### First launch (Gatekeeper)
+
+Releases are **ad-hoc signed** (not notarized with an Apple Developer ID), so macOS may block the first launch. Choose one of these options:
+
+1. **System Settings (recommended)** — open the app once to trigger the warning → **System Settings → Privacy & Security → Open Anyway** → enter your password/Touch ID → **Open**. On macOS 14: right-click the app → **Open**.
+2. **Terminal** — only for releases downloaded from the official tap:
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"
+   open "/Applications/Bamboo Live Translation.app"
+   ```
+
+After launch, the app will request **Microphone** access (when you click *Speak into mic*) and **System Audio Recording** access (when listening to system audio) in **System Settings → Privacy & Security**.
+
+### Requirements
+
+- macOS 14.2+ on Apple Silicon (tested on M1 Pro 16 GB, macOS 26.7)
+- ~1.2 GB of essential models; ~1.5–2 GB RAM while running
+
+## Build from Source
+
+Requirements: Command Line Tools (`swiftc`, `clang` — no Xcode needed), Rust stable, `cmake`, `curl`.
+
+```bash
+make models     # optional: pre-download essential models
+make app        # build release → build/Bamboo Live Translation.app
+make run        # build + launch the app
+make dmg        # package build/Bamboo Live Translation.dmg
+make test       # Rust core unit tests
+```
+
+The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend on the `target/` directory.
+
+## Architecture
+
+![Bamboo Live Translation architecture](docs/architecture.en.png)
+
+| Component | Role |
+|---|---|
+| `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, file export |
+| `crates/bamboo-core/` | Pure Rust engines: ASR, MT, TTS, audio, languages, model paths |
+| `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
+| `crates/bamboo-cli/` | Development CLI: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
+| `vendor/tinyasr/`, `vendor/viettiny/` | TinyASR and VietTiny-TTS (Apache-2.0, Rust ports) |
+| `scripts/` | Build app/DMG, fetch models, generate icons, Homebrew release |
+
+## Data
+
+| Path | Contents |
+|---|---|
+| `~/Library/Application Support/com.bamboo.livetranslation/settings.json` | Languages, voices, theme, beam, temperature… |
+| `…/history.json` | Last 300 entries |
+| `…/audio/<job-id>.wav` | 24 kHz TTS for file/text entries |
+| `…/audio/session-<id>-src.wav` | Original recording of a listening session (16 kHz) |
+| `…/audio/session-<id>-tts.wav` | Combined TTS for a listening session (24 kHz) |
+| `…/models/` | Hy-MT2 GGUF, TinyASR packs + VAD/TinyPar/TinyLID, VietTiny-TTS |
+
+Set `BAMBOO_DATA_DIR` to use a different data directory for testing.
+
+## Shortcuts & CLI
+
+| Shortcut | Action |
+|---|---|
+| `⌘⇧M` | Start / stop listening session |
+| `⌘O` | Choose an audio file |
+| `⌘⇧H` | Show / hide History |
+| `⌘⇧B` | Open Models |
+| `⌘,` | Open Settings |
+
+```bash
+cargo build --release -p bamboo-cli
+./target/release/bamboo-cli mt --to vi "Hello, how are you?"
+./target/release/bamboo-cli pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
+```
+
+## Models & Licenses
+
+| Component | License |
+|---|---|
+| [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) ([Telegram](https://telegram.org) / [Dmytro Karaush](https://github.com/dkaraush/tinyasr)) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [Hy-MT2-1.8B GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) (Tencent Hunyuan) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [VietTiny-TTS](https://github.com/quzanh1130/VietTiny-TTS) (quzanh1130) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [QuickJS](https://github.com/quickjs-ng/quickjs) | [MIT](https://opensource.org/license/mit) |
+| [Symphonia](https://github.com/pdeljanov/Symphonia) | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/) |
+
+Released under the [**MIT**](https://opensource.org/license/mit) license.
