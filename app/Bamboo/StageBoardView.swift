@@ -588,10 +588,6 @@ struct DialogueRow: View {
                     .frame(minWidth: 16, alignment: .leading)
                     .padding(.top, 3)
             }
-            if let spk = job.speaker {
-                SpeakerBadge(id: spk)
-                    .padding(.top, 2)
-            }
             if let detected = job.detected_lang, !detected.isEmpty {
                 Text(model.lang(detected)?.native ?? detected)
                     .font(uiFont(10, .semibold))
@@ -1086,16 +1082,6 @@ struct AudioPaneView: View {
                                 if let path = session.ttsAudioPath, session.ttsAudioMs > 0, FileManager.default.fileExists(atPath: path) {
                                     SessionAudioPlayerView(session: session, path: path)
                                 }
-                                let speakerCount = Set(session.jobs.compactMap { $0.speaker }).count
-                                if speakerCount > 1 {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "person.2.fill").font(.system(size: 10.5, weight: .semibold))
-                                        Text("Đã tách \(speakerCount) người nói — mỗi người một giọng đọc riêng.")
-                                            .font(uiFont(11.5))
-                                    }
-                                    .foregroundColor(Palette.ink3)
-                                    .padding(.leading, 2)
-                                }
                                 let pending = session.jobs.filter { $0.tts.status == .pending || $0.tts.status == .running }.count
                                 if pending > 0 {
                                     HStack(spacing: 8) {
@@ -1279,8 +1265,6 @@ struct SessionAudioPlayerView: View {
     }
 
     private var voiceName: String {
-        let voices = Set(session.jobs.compactMap { $0.tts.voice }).filter { !$0.isEmpty }
-        if voices.count > 1 { return "\(voices.count) giọng" }
         if let v = model.voice(session.voice) { return v.name }
         return session.voice.isEmpty ? "—" : session.voice
     }

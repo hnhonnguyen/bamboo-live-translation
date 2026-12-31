@@ -55,8 +55,6 @@ struct Job: Codable, Identifiable, Equatable {
     var src_lang: String
     /// Language detected per sentence when the source is automatic ("auto"); nil otherwise.
     var detected_lang: String?
-    /// Speaker id (0-based) for live speaker diarization; nil when not available.
-    var speaker: Int?
     var tgt_lang: String
     var voice: String
     var asr: StepView

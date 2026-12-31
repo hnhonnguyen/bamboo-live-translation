@@ -126,36 +126,20 @@ pub fn say_synthesize(text: &str, voice: &str) -> Result<Vec<f32>> {
     Ok(if rate == TTS_RATE { pcm } else { resample(&pcm, rate, TTS_RATE) })
 }
 
-/// All macOS system voices usable for `lang_code`, in preference order (first = default voice).
-pub fn say_voice_pool(lang_code: &str, voices: &[SayVoiceInfo]) -> Vec<String> {
-    let Some(l) = find_lang(lang_code) else { return Vec::new() };
-    let mut out: Vec<String> = Vec::new();
-    for loc in l.say_locales {
-        for v in voices.iter().filter(|v| v.locale.eq_ignore_ascii_case(loc)) {
-            if !out.contains(&v.name) {
-                out.push(v.name.clone());
-            }
-        }
-    }
-    let prefixes: Vec<String> = l
-        .say_locales
-        .iter()
-        .filter_map(|s| s.split('_').next())
-        .map(|s| s.to_lowercase())
-        .collect();
-    for v in voices {
-        let lang = v.lang.to_lowercase();
-        let matches = prefixes.iter().any(|p| *p == lang) || lang == l.code.to_lowercase();
-        if matches && !out.contains(&v.name) {
-            out.push(v.name.clone());
-        }
-    }
-    out
-}
-
 /// Pick a macOS system voice for the app language code, e.g. `fr` → `Thomas` (fr_FR).
 pub fn pick_say_voice(lang_code: &str, voices: &[SayVoiceInfo]) -> Option<String> {
-    say_voice_pool(lang_code, voices).into_iter().next()
+    let l = find_lang(lang_code)?;
+    for loc in l.say_locales {
+        if let Some(v) = voices.iter().find(|v| v.locale.eq_ignore_ascii_case(loc)) {
+            return Some(v.name.clone());
+        }
+    }
+    let prefix = l.say_locales.first().and_then(|s| s.split('_').next()).unwrap_or(l.code);
+    voices
+        .iter()
+        .find(|v| v.lang.eq_ignore_ascii_case(prefix))
+        .or_else(|| voices.iter().find(|v| v.lang.eq_ignore_ascii_case(l.code)))
+        .map(|v| v.name.clone())
 }
 
 /// Which backend serves `target_lang` as TTS output.

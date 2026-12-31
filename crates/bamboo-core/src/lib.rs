@@ -5,5 +5,4 @@ pub mod audio;
 pub mod langs;
 pub mod mt;
 pub mod paths;
-pub mod speaker;
 pub mod tts;

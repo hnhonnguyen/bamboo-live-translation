@@ -91,13 +91,6 @@ impl ModelPaths {
     pub fn lid_gz(&self) -> PathBuf {
         self.asr_dir().join("tinylid.bin.gz")
     }
-    /// 3D-Speaker CAM++ ONNX model (speaker embeddings / diarization).
-    pub fn spk_model(&self) -> PathBuf {
-        self.asr_dir().join("speaker-embedding.onnx")
-    }
-    pub fn spk_ready(&self) -> bool {
-        self.spk_model().metadata().map(|m| m.len() > 1024 * 1024).unwrap_or(false)
-    }
 
     // ---------- TTS ----------
     /// VietTiny-TTS "repo" folder (contains `models/viettiny`, `web` and `examples/native/bridge.js`).
@@ -205,13 +198,7 @@ pub fn asr_common_files() -> Vec<(&'static str, &'static str, &'static str, f64)
         ("asr-vad", "Silero VAD", "silero_vad.onnx.gz", 1.85),
         ("asr-para", "TinyPar (chia đoạn)", "tinypar.tpar.gz", 0.68),
         ("asr-lid", "TinyLID (nhận diện ngôn ngữ nói)", "tinylid.bin.gz", 3.70),
-        ("asr-spk", "3D-Speaker CAM++ (phân biệt người nói)", "speaker-embedding.onnx", 27.0),
     ]
-}
-
-/// Download URL of the speaker-embedding model (3D-Speaker CAM++, Apache-2.0).
-pub fn spk_url() -> String {
-    format!("{HF}/csukuangfj/speaker-embedding-models/resolve/main/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx?download=true")
 }
 
 pub fn tts_files() -> Vec<(&'static str, &'static str, &'static str)> {
@@ -267,7 +254,7 @@ pub fn download_specs(paths: &ModelPaths) -> Vec<DownloadSpec> {
             id: id.into(),
             label: label.into(),
             rel_path: format!("asr/{filename}"),
-            url: if id == "asr-spk" { spk_url() } else { asr_url(filename) },
+            url: asr_url(filename),
             expected_mb: mb,
         });
     }
@@ -365,7 +352,7 @@ pub fn model_status(paths: &ModelPaths) -> ModelStatus {
             id: id.into(),
             label: label.into(),
             filename: filename.into(),
-            url: if id == "asr-spk" { spk_url() } else { asr_url(filename) },
+            url: asr_url(filename),
             rel_path: format!("asr/{filename}"),
             installed: gz.is_file(),
             size_mb: (file_mb(&gz) * 10.0).round() / 10.0,
@@ -412,7 +399,7 @@ pub fn missing_ids(paths: &ModelPaths, prefix: &str) -> Vec<String> {
 /// Everything needed for the out-of-the-box Vietnamese ↔ English experience.
 pub fn missing_essential_ids(paths: &ModelPaths) -> Vec<String> {
     let essential = |id: &str| {
-        matches!(id, "mt-1.8b-q4" | "asr-pack-vi" | "asr-pack-en-es-it-pt" | "asr-vad" | "asr-para" | "asr-lid" | "asr-spk") || id.starts_with("tts")
+        matches!(id, "mt-1.8b-q4" | "asr-pack-vi" | "asr-pack-en-es-it-pt" | "asr-vad" | "asr-para" | "asr-lid") || id.starts_with("tts")
     };
     download_specs(paths)
         .into_iter()

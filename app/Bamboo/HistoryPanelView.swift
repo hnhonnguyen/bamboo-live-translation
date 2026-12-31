@@ -262,18 +262,13 @@ struct SessionHistoryCard: View {
             // Full transcript of the session — one sentence per line.
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(group.jobs) { job in
-                    HStack(alignment: .top, spacing: 6) {
-                        if let spk = job.speaker {
-                            SpeakerBadge(id: spk).padding(.top, 2)
-                        }
-                        Text(job.asr.text)
-                            .font(serifFont(13.5))
-                            .lineSpacing(2.5)
-                            .foregroundColor(selected ? Palette.ink : Palette.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
+                    Text(job.asr.text)
+                        .font(serifFont(13.5))
+                        .lineSpacing(2.5)
+                        .foregroundColor(selected ? Palette.ink : Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
                 }
                 if group.active {
                     HStack(alignment: .top, spacing: 6) {

@@ -26,9 +26,6 @@ for f in vi.tzf.gz en-es-it-pt.tzf.gz silero_vad.onnx.gz tinypar.tpar.gz tinylid
   dl "$HF/TelegramMessenger/TinyASR/resolve/main/models/$f?download=true" "$M/asr/$f"
 done
 
-echo "==> Phân biệt người nói: 3D-Speaker CAM++ (~27 MB)"
-dl "$HF/csukuangfj/speaker-embedding-models/resolve/main/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx?download=true" "$M/asr/speaker-embedding.onnx"
-
 echo "==> Giọng đọc: VietTiny-TTS + 24 giọng"
 for f in \
   models/viettiny/viettiny_int8.onnx \
