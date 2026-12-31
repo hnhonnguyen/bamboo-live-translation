@@ -221,11 +221,11 @@ def draw_leaf(layer, base_logical, angle_deg, length_logical, width_logical, ben
 
 
 def draw_wave(layer, glow_layer):
-    heights = [58, 112, 166, 206, 164, 108, 56]
+    heights = [48, 86, 124, 152, 122, 84, 48]
     bar_w, gap = 34, 25
     total = len(heights) * bar_w + (len(heights) - 1) * gap
     x = (S - total) / 2
-    base_y = 886
+    base_y = 900
     for hgt in heights:
         x0 = int(round(p(x)))
         x1 = int(round(p(x + bar_w)))
@@ -302,11 +302,11 @@ def render_master():
     ]
     stalk_specs = [
         # cx, width, top, bottom, nodes, colour stops, highlight
-        (335, 106, 368, 806, [480, 610, 740],
+        (335, 106, 368, 694, [452, 552, 650],
          [(0.0, (224, 248, 212)), (0.32, (186, 238, 174)), (0.68, (140, 209, 150)), (1.0, (92, 171, 124))], 0.36),
-        (689, 102, 404, 808, [512, 642, 772],
+        (689, 102, 404, 696, [484, 578, 672],
          [(0.0, (216, 244, 204)), (0.32, (174, 230, 166)), (0.68, (128, 198, 145)), (1.0, (84, 161, 119))], 0.34),
-        (512, 128, 204, 808, [318, 462, 606, 750],
+        (512, 128, 204, 696, [298, 420, 542, 662],
          [(0.0, (240, 255, 228)), (0.30, (210, 248, 190)), (0.64, (166, 230, 162)), (1.0, (112, 193, 137))], 0.44),
     ]
     # Draw back stalks first, then leaves on top so the bases blend into the caps.
