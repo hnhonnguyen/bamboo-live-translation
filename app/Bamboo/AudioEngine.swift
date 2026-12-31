@@ -129,11 +129,11 @@ final class AudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var queue: [PlaybackItem] = []
     private var current: PlaybackItem?
     private var activeEndMs: Double = 0
-    /// Playback speed (0.5 – 2.0). Changing it takes effect immediately, even mid-sentence.
+    /// Playback speed (0.25 – 3.0). Changing it takes effect immediately, even mid-sentence.
     private(set) var rate: Float = 1.0
 
     func setRate(_ newRate: Float) {
-        let clamped = min(2.0, max(0.5, newRate))
+        let clamped = min(3.0, max(0.25, newRate))
         rate = clamped
         player?.rate = clamped
     }

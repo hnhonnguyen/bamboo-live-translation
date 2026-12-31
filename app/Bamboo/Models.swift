@@ -165,7 +165,7 @@ struct Settings: Codable, Equatable {
     var live_beam: Int
     var mt_temperature: Double
     var max_new_tokens: Int
-    /// Playback speed of the synthesized speech (0.5 – 2.0, 1.0 = normal).
+    /// Playback speed of the synthesized speech (0.25 – 3.0, 0.25 steps, 1.0 = normal).
     var tts_speed: Double
     /// UI theme: "light", "dark", or "glass" (transparent Liquid Glass window).
     var theme: String

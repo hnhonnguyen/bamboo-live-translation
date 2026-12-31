@@ -53,7 +53,7 @@ pub struct Settings {
     pub live_beam: u32,
     pub mt_temperature: f32,
     pub max_new_tokens: usize,
-    /// Playback speed of the synthesized speech (0.5 – 2.0, 1.0 = normal).
+    /// Playback speed of the synthesized speech (0.25 – 3.0, 0.25 steps, 1.0 = normal).
     pub tts_speed: f32,
     /// UI theme: "light", "dark", or "glass" (transparent Liquid Glass window).
     pub theme: String,
@@ -491,7 +491,7 @@ pub fn sane_settings(mut s: Settings) -> Settings {
     s.live_beam = s.live_beam.clamp(1, 8);
     s.mt_temperature = s.mt_temperature.clamp(0.0, 1.5);
     s.max_new_tokens = s.max_new_tokens.clamp(64, 4096);
-    s.tts_speed = s.tts_speed.clamp(0.5, 2.0);
+    s.tts_speed = ((s.tts_speed.clamp(0.25, 3.0) / 0.25).round() * 0.25).clamp(0.25, 3.0);
     if !matches!(s.theme.as_str(), "light" | "dark" | "glass") {
         s.theme = "light".into();
     }
@@ -518,6 +518,18 @@ mod tests {
         let s = sane_settings(Settings { source_lang: "auto".into(), target_lang: "auto".into(), ..Default::default() });
         assert_eq!(s.source_lang, "auto");
         assert_eq!(s.target_lang, "en");
+    }
+
+    #[test]
+    fn tts_speed_is_clamped_and_snapped() {
+        let s = sane_settings(Settings { tts_speed: 0.1, ..Default::default() });
+        assert!((s.tts_speed - 0.25).abs() < 1e-6);
+        let s = sane_settings(Settings { tts_speed: 5.0, ..Default::default() });
+        assert!((s.tts_speed - 3.0).abs() < 1e-6);
+        let s = sane_settings(Settings { tts_speed: 1.37, ..Default::default() });
+        assert!((s.tts_speed - 1.25).abs() < 1e-6);
+        let s = sane_settings(Settings { tts_speed: 1.38, ..Default::default() });
+        assert!((s.tts_speed - 1.5).abs() < 1e-6);
     }
 
     #[test]

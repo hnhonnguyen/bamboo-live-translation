@@ -550,47 +550,86 @@ struct SessionTranslationLine: View {
 /// Speed of the synthesized speech; applies immediately, even to the sentence currently being read.
 struct SpeedControlView: View {
     @EnvironmentObject var model: AppModel
-    private let options: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
+    static let minSpeed = 0.25
+    static let maxSpeed = 3.0
+    static let step = 0.25
+
+    private var speedBinding: Binding<Double> {
+        Binding(
+            get: { Self.snapped(model.settings.tts_speed) },
+            set: { raw in
+                let v = Self.snapped(raw)
+                guard abs(model.settings.tts_speed - v) > 0.001 else { return }
+                model.update { $0.tts_speed = v }
+            }
+        )
+    }
 
     var body: some View {
-        HStack(spacing: 5) {
-            Text("TỐC ĐỘ")
-                .font(uiFont(11, .bold))
-                .tracking(0.7)
-                .foregroundColor(Palette.ink3)
-            ForEach(options, id: \.self) { v in
-                Button {
-                    model.update { $0.tts_speed = v }
-                } label: {
-                    Text(label(v))
-                        .font(uiFont(11.5, .semibold))
-                        .foregroundColor(selected(v) ? Palette.greenDeep : Palette.ink2)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .glassInsetCapsule(
-                            tint: selected(v) ? Palette.green.opacity(0.20) : Palette.insetFillStrong,
-                            border: selected(v) ? Palette.green.opacity(0.35) : Palette.insetBorder
-                        )
-                }
-                .buttonStyle(PressableStyle())
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("TỐC ĐỘ")
+                    .font(uiFont(11, .bold))
+                    .tracking(0.7)
+                    .foregroundColor(Palette.ink3)
+                Spacer(minLength: 4)
+                Text(Self.label(model.settings.tts_speed))
+                    .font(uiFont(12, .bold))
+                    .monospacedDigit()
+                    .foregroundColor(Palette.greenDeep)
             }
-            Spacer(minLength: 0)
+            Slider(value: speedBinding, in: Self.minSpeed...Self.maxSpeed, step: Self.step)
+                .tint(Palette.green2)
+                .controlSize(.small)
+            SpeedTickMarks(speed: model.settings.tts_speed)
         }
-        .help("Tốc độ đọc của giọng TTS (0.75×–2×) — đổi được ngay cả khi đang phát, áp dụng cho cả hàng đợi")
+        .help("Tốc độ đọc của giọng TTS (0.25×–3×, mốc 0.25×) — đổi được ngay cả khi đang phát, áp dụng cho cả hàng đợi")
     }
 
-    private func selected(_ v: Double) -> Bool {
-        abs(model.settings.tts_speed - v) < 0.06
+    static func snapped(_ v: Double) -> Double {
+        let clamped = min(maxSpeed, max(minSpeed, v))
+        let steps = (clamped - minSpeed) / step
+        return minSpeed + steps.rounded() * step
     }
 
-    private func label(_ v: Double) -> String {
-        switch v {
-        case 0.75: return "0.75×"
-        case 1.0: return "1×"
-        case 1.25: return "1.25×"
-        case 1.5: return "1.5×"
-        case 2.0: return "2×"
-        default: return String(format: "%.2f×", v)
+    static func label(_ v: Double) -> String {
+        let snapped = Self.snapped(v)
+        if abs(snapped - snapped.rounded()) < 0.001 {
+            return "\(Int(snapped.rounded()))×"
         }
+        if abs(snapped * 10 - (snapped * 10).rounded()) < 0.001 {
+            return String(format: "%.1f×", snapped)
+        }
+        return String(format: "%.2f×", snapped)
+    }
+}
+
+/// Snap-point ticks aligned under the speed slider (0.25× … 3× in 0.25× increments).
+struct SpeedTickMarks: View {
+    let speed: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let minV = SpeedControlView.minSpeed
+            let maxV = SpeedControlView.maxSpeed
+            let step = SpeedControlView.step
+            let inset: CGFloat = 7
+            let usable = max(1, geo.size.width - inset * 2)
+            let count = Int(round((maxV - minV) / step)) + 1
+            let current = SpeedControlView.snapped(speed)
+            ZStack(alignment: .topLeading) {
+                ForEach(0..<count, id: \.self) { i in
+                    let v = minV + Double(i) * step
+                    let x = inset + usable * CGFloat((v - minV) / (maxV - minV))
+                    let major = abs(v - 1.0) < 0.001 || abs(v - 2.0) < 0.001
+                    let active = abs(v - current) < 0.001
+                    Capsule()
+                        .fill(active ? Palette.greenDeep : (major ? Palette.green2.opacity(0.85) : Palette.ink3.opacity(0.35)))
+                        .frame(width: 2, height: active || major ? 6 : 4)
+                        .position(x: x, y: 3)
+                }
+            }
+        }
+        .frame(height: 7)
     }
 }
