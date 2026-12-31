@@ -49,6 +49,15 @@ App **SwiftUI** native với giao diện **Apple Liquid Glass** (macOS 26; tự 
 - Rust stable (đã test 1.99), `cmake` (`brew install cmake`) để build llama.cpp, `curl`.
 - Model thiết yếu ~1.2 GB; RAM lúc chạy ~1.5–2 GB.
 
+## Cài qua Homebrew
+
+```bash
+brew tap hnhonnguyen/bamboo
+brew install --cask bamboo-live-translation
+```
+
+Bản phát hành DMG được đăng trong repo tap công khai `hnhonnguyen/homebrew-bamboo` (mã nguồn vẫn có thể để repo riêng tư). Sau khi cài, mở **Bamboo Live Translation** trong `/Applications`; nâng cấp bằng `brew upgrade --cask bamboo-live-translation`.
+
 ## Build & chạy
 
 ```bash
