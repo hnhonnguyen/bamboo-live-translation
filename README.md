@@ -4,8 +4,12 @@
 
 <h1 align="center">Bamboo Live Translation</h1>
 <p align="center">
-  <strong>Dịch trực tiếp on-device trên macOS</strong><br>
+  <strong>On-device live translation for macOS</strong><br>
   TinyASR → Hy-MT2 → VietTiny-TTS · SwiftUI · Rust · Apple Liquid Glass
+</p>
+
+<p align="center">
+  <a href="README.md"><b>English</b></a> · <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
 <p align="center">
@@ -15,29 +19,29 @@
   <img src="https://img.shields.io/badge/License-MIT-16375C?style=flat-square" alt="MIT">
 </p>
 
-![Giao diện Bamboo Live Translation](docs/screenshot.png)
+![Bamboo Live Translation interface](docs/screenshot.png)
 
-## Giới thiệu
+## Overview
 
-Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device** cho Apple Silicon: nhận dạng giọng nói bằng **TinyASR**, dịch bằng **Hy-MT2** (llama.cpp Metal) và đọc thành tiếng bằng **VietTiny-TTS** / macOS `say`. Không cloud, không WebView, không gửi dữ liệu ra ngoài.
+Bamboo Live Translation is a **100% on-device** live translation app for Apple Silicon: speech recognition with **TinyASR**, translation with **Hy-MT2** (llama.cpp Metal), and speech synthesis with **VietTiny-TTS** / macOS `say`. No cloud, no WebView, no data leaves your Mac.
 
-## Tính năng
+## Features
 
-- **Dịch trực tiếp** từ micro, âm thanh máy hoặc tệp âm thanh.
-- **Nhập văn bản** để dịch hoặc đọc thành tiếng trực tiếp.
-- **38 ngôn ngữ** với giọng đọc tự nhiên cho tiếng Việt và tiếng Anh.
-- **Tự động nhận diện ngôn ngữ** theo từng câu — thoải mái trộn nhiều thứ tiếng trong một cuộc hội thoại.
-- **Bản dịch hiện ngay khi đang nói**, không phải chờ nói xong.
-- **Đọc thành tiếng liền mạch** theo hàng đợi, không cắt ngang câu đang đọc; tùy chỉnh tốc độ 0.75×–2×.
-- **Lịch sử theo phiên** — xem lại toàn bộ hội thoại và nghe lại bản lồng tiếng.
-- **Xuất audio và phụ đề SRT** — hỗ trợ cả bản realtime lẫn bản khớp mốc thời gian gốc (Sync SRT).
-- **3 giao diện**: Sáng, Tối và Trong suốt.
-- **Quản lý model ngay trong app** — tải, cập nhật và chọn model dễ dàng.
-- **Hoạt động hoàn toàn offline**, dữ liệu chỉ nằm trên máy của bạn.
+- **Live translation** from the microphone, system audio, or audio files.
+- **Text input** for direct translation or text-to-speech.
+- **38 languages**, with natural voices for Vietnamese and English.
+- **Automatic language detection** per sentence — mix multiple languages in one conversation.
+- **Translations appear while you speak**, without waiting for the sentence to finish.
+- **Seamless speech playback** with a queue that never cuts off the current sentence; adjustable speed from 0.75× to 2×.
+- **Per-session history** — review the full conversation and replay the dubbed audio.
+- **Audio and SRT export** — both realtime and source-timestamp-aligned (Sync SRT).
+- **3 themes**: Light, Dark, and Transparent.
+- **In-app model manager** — download, update, and choose models easily.
+- **Fully offline**, with all data stored on your Mac.
 
-## Cài đặt
+## Installation
 
-### Homebrew (khuyến nghị)
+### Homebrew (recommended)
 
 ```bash
 brew tap hnhonnguyen/bamboo
@@ -45,82 +49,82 @@ brew trust hnhonnguyen/bamboo
 brew install --cask bamboo-live-translation
 ```
 
-Cập nhật / gỡ:
+Upgrade / uninstall:
 
 ```bash
 brew upgrade --cask bamboo-live-translation
 brew uninstall --cask bamboo-live-translation
 ```
 
-> Bản phát hành DMG nằm ở repo tap công khai `hnhonnguyen/homebrew-bamboo`. Homebrew mới yêu cầu `brew trust` với tap bên thứ ba.
+> DMG releases are hosted in the public tap repository `hnhonnguyen/homebrew-bamboo`. Recent Homebrew versions require `brew trust` for third-party taps.
 
-### Lần đầu mở app (Gatekeeper)
+### First launch (Gatekeeper)
 
-Bản phát hành được ký **ad-hoc** (chưa notarize bằng Apple Developer ID), nên macOS có thể chặn lần mở đầu tiên. Chọn một trong hai cách:
+Releases are **ad-hoc signed** (not notarized with an Apple Developer ID), so macOS may block the first launch. Choose one of these options:
 
-1. **System Settings (khuyến nghị)** — mở app một lần để hiện cảnh báo → **System Settings → Privacy & Security → Open Anyway** → nhập mật khẩu/Touch ID → **Open**. Với macOS 14: chuột phải app → **Open**.
-2. **Terminal** — chỉ dùng với bản tải từ tap chính thức:
+1. **System Settings (recommended)** — open the app once to trigger the warning → **System Settings → Privacy & Security → Open Anyway** → enter your password/Touch ID → **Open**. On macOS 14: right-click the app → **Open**.
+2. **Terminal** — only for releases downloaded from the official tap:
    ```bash
    xattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"
    open "/Applications/Bamboo Live Translation.app"
    ```
 
-Sau khi mở, app sẽ xin quyền **Microphone** (khi bấm *Nói vào mic*) và **System Audio Recording** (khi nghe âm thanh máy) trong **System Settings → Privacy & Security**.
+After launch, the app will request **Microphone** access (when you click *Speak into mic*) and **System Audio Recording** access (when listening to system audio) in **System Settings → Privacy & Security**.
 
-### Yêu cầu
+### Requirements
 
-- macOS 14.2+ trên Apple Silicon (đã test M1 Pro 16 GB, macOS 26.7)
-- Model thiết yếu ~1.2 GB; RAM ~1.5–2 GB khi chạy
+- macOS 14.2+ on Apple Silicon (tested on M1 Pro 16 GB, macOS 26.7)
+- ~1.2 GB of essential models; ~1.5–2 GB RAM while running
 
-## Build từ nguồn
+## Build from Source
 
-Yêu cầu: Command Line Tools (`swiftc`, `clang` — không cần Xcode), Rust stable, `cmake`, `curl`.
+Requirements: Command Line Tools (`swiftc`, `clang` — no Xcode needed), Rust stable, `cmake`, `curl`.
 
 ```bash
-make models     # tuỳ chọn: tải sẵn model thiết yếu
+make models     # optional: pre-download essential models
 make app        # build release → build/Bamboo Live Translation.app
-make run        # build + mở app
-make dmg        # đóng gói build/Bamboo Live Translation.dmg
-make test       # unit test lõi Rust
+make run        # build + launch the app
+make dmg        # package build/Bamboo Live Translation.dmg
+make test       # Rust core unit tests
 ```
 
-App bundle được link **tĩnh** (`libbamboo_ffi.a`), không phụ thuộc thư mục `target/`.
+The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend on the `target/` directory.
 
-## Kiến trúc
+## Architecture
 
-![Kiến trúc Bamboo Live Translation](docs/architecture.png)
+![Bamboo Live Translation architecture](docs/architecture.png)
 
-| Thành phần | Vai trò |
+| Component | Role |
 |---|---|
-| `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, xuất tệp |
-| `crates/bamboo-core/` | Engine thuần Rust: ASR, MT, TTS, audio, ngôn ngữ, model paths |
+| `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, file export |
+| `crates/bamboo-core/` | Pure Rust engines: ASR, MT, TTS, audio, languages, model paths |
 | `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
-| `crates/bamboo-cli/` | CLI phát triển: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
-| `vendor/tinyasr/`, `vendor/viettiny/` | TinyASR và VietTiny-TTS (Apache-2.0, port Rust) |
-| `scripts/` | Build app/DMG, fetch models, tạo icon, release Homebrew |
+| `crates/bamboo-cli/` | Development CLI: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
+| `vendor/tinyasr/`, `vendor/viettiny/` | TinyASR and VietTiny-TTS (Apache-2.0, Rust ports) |
+| `scripts/` | Build app/DMG, fetch models, generate icons, Homebrew release |
 
-## Dữ liệu
+## Data
 
-| Đường dẫn | Nội dung |
+| Path | Contents |
 |---|---|
-| `~/Library/Application Support/com.bamboo.livetranslation/settings.json` | Ngôn ngữ, giọng, giao diện, beam, temperature… |
-| `…/history.json` | 300 lượt gần nhất |
-| `…/audio/<job-id>.wav` | TTS 24 kHz cho lượt tệp/văn bản |
-| `…/audio/session-<id>-src.wav` | Bản ghi gốc phiên nghe (16 kHz) |
-| `…/audio/session-<id>-tts.wav` | TTS gộp cả phiên nghe (24 kHz) |
-| `…/models/` | Hy-MT2 GGUF, gói TinyASR + VAD/TinyPar/TinyLID, VietTiny-TTS |
+| `~/Library/Application Support/com.bamboo.livetranslation/settings.json` | Languages, voices, theme, beam, temperature… |
+| `…/history.json` | Last 300 entries |
+| `…/audio/<job-id>.wav` | 24 kHz TTS for file/text entries |
+| `…/audio/session-<id>-src.wav` | Original recording of a listening session (16 kHz) |
+| `…/audio/session-<id>-tts.wav` | Combined TTS for a listening session (24 kHz) |
+| `…/models/` | Hy-MT2 GGUF, TinyASR packs + VAD/TinyPar/TinyLID, VietTiny-TTS |
 
-Đặt `BAMBOO_DATA_DIR` để dùng thư mục dữ liệu khác khi test.
+Set `BAMBOO_DATA_DIR` to use a different data directory for testing.
 
-## Phím tắt & CLI
+## Shortcuts & CLI
 
-| Phím tắt | Thao tác |
+| Shortcut | Action |
 |---|---|
-| `⌘⇧M` | Bắt đầu / dừng phiên nghe |
-| `⌘O` | Chọn tệp âm thanh |
-| `⌘⇧H` | Hiện / ẩn Lịch sử |
-| `⌘⇧B` | Mở Models |
-| `⌘,` | Mở Cài đặt |
+| `⌘⇧M` | Start / stop listening session |
+| `⌘O` | Choose an audio file |
+| `⌘⇧H` | Show / hide History |
+| `⌘⇧B` | Open Models |
+| `⌘,` | Open Settings |
 
 ```bash
 cargo build --release -p bamboo-cli
@@ -128,9 +132,9 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
 ```
 
-## Model & giấy phép
+## Models & Licenses
 
-| Thành phần | Giấy phép |
+| Component | License |
 |---|---|
 | [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) ([Telegram](https://telegram.org) / [Dmytro Karaush](https://github.com/dkaraush/tinyasr)) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Hy-MT2-1.8B GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) (Tencent Hunyuan) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
@@ -138,4 +142,4 @@ cargo build --release -p bamboo-cli
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [QuickJS](https://github.com/quickjs-ng/quickjs) | [MIT](https://opensource.org/license/mit) |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/) |
 
-Dự án phát hành theo giấy phép [**MIT**](https://opensource.org/license/mit).
+Released under the [**MIT**](https://opensource.org/license/mit) license.
