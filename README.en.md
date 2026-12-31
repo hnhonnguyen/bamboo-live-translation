@@ -4,7 +4,7 @@
 
 <h1 align="center">Bamboo Live Translation</h1>
 <p align="center">
-  <strong>On-device live translation for macOS</strong><br>
+  <strong>On-device live translation for macOS — 100% offline, nothing leaves your Mac</strong><br>
   TinyASR → Hy-MT2 → VietTiny-TTS · SwiftUI · Rust · Apple Liquid Glass
 </p>
 
@@ -16,6 +16,7 @@
   <img src="https://img.shields.io/badge/macOS-14.2%2B-16375C?style=flat-square" alt="macOS 14.2+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-8FCF42?style=flat-square" alt="Apple Silicon">
   <img src="https://img.shields.io/badge/Homebrew-cask-F0A020?style=flat-square" alt="Homebrew Cask">
+  <img src="https://img.shields.io/badge/100%25%20Offline-No%20data%20leaves%20your%20device-0E7A5F?style=flat-square" alt="100% offline">
   <img src="https://img.shields.io/badge/License-MIT-16375C?style=flat-square" alt="MIT">
 </p>
 
@@ -23,7 +24,7 @@
 
 ## Overview
 
-Bamboo Live Translation is a **100% on-device** live translation app for Apple Silicon: speech recognition with **TinyASR**, translation with **Hy-MT2** (llama.cpp Metal), and speech synthesis with **VietTiny-TTS** / macOS `say`. No cloud, no WebView, no data leaves your Mac.
+Bamboo Live Translation is a **100% on-device** live translation app for Apple Silicon: speech recognition with **TinyASR**, translation with **Hy-MT2** (llama.cpp Metal), and speech synthesis with **VietTiny-TTS** / macOS `say`. **All audio, text, and history are processed and stored locally on your Mac — no data ever leaves your device, no cloud, no WebView.** Once models are downloaded, the app **runs completely offline** with no network connection required.
 
 ## Features
 
@@ -38,7 +39,7 @@ Bamboo Live Translation is a **100% on-device** live translation app for Apple S
 - **3 themes**: Light, Dark, and Transparent.
 - **Bilingual interface** — switch between Vietnamese and English in Settings.
 - **In-app model manager** — download, update, and choose models easily.
-- **Fully offline**, with all data stored on your Mac.
+- **100% offline & private** — no audio, text, or any other data ever leaves your device; once models are downloaded, every feature works with no internet connection.
 
 ## Installation
 

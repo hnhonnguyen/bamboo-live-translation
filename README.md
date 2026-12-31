@@ -4,7 +4,7 @@
 
 <h1 align="center">Bamboo Live Translation</h1>
 <p align="center">
-  <strong>Dịch trực tiếp on-device trên macOS</strong><br>
+  <strong>Dịch trực tiếp on-device trên macOS — 100% offline, không truyền dữ liệu ra ngoài</strong><br>
   TinyASR → Hy-MT2 → VietTiny-TTS · SwiftUI · Rust · Apple Liquid Glass
 </p>
 
@@ -16,6 +16,7 @@
   <img src="https://img.shields.io/badge/macOS-14.2%2B-16375C?style=flat-square" alt="macOS 14.2+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-8FCF42?style=flat-square" alt="Apple Silicon">
   <img src="https://img.shields.io/badge/Homebrew-cask-F0A020?style=flat-square" alt="Homebrew Cask">
+  <img src="https://img.shields.io/badge/100%25%20Offline-Kh%C3%B4ng%20g%E1%BB%ADi%20d%E1%BB%AF%20li%E1%BB%87u%20ra%20ngo%C3%A0i-0E7A5F?style=flat-square" alt="100% offline">
   <img src="https://img.shields.io/badge/License-MIT-16375C?style=flat-square" alt="MIT">
 </p>
 
@@ -23,7 +24,7 @@
 
 ## Giới thiệu
 
-Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device** cho Apple Silicon: nhận dạng giọng nói bằng **TinyASR**, dịch bằng **Hy-MT2** (llama.cpp Metal) và đọc thành tiếng bằng **VietTiny-TTS** / macOS `say`. Không cloud, không WebView, không gửi dữ liệu ra ngoài.
+Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device** cho Apple Silicon: nhận dạng giọng nói bằng **TinyASR**, dịch bằng **Hy-MT2** (llama.cpp Metal) và đọc thành tiếng bằng **VietTiny-TTS** / macOS `say`. **Toàn bộ âm thanh, văn bản và lịch sử được xử lý và lưu ngay trên máy — không truyền dữ liệu ra ngoài, không cloud, không WebView.** Sau khi tải model, app **chạy hoàn toàn offline**, không cần kết nối mạng.
 
 ## Tính năng
 
@@ -38,7 +39,7 @@ Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device**
 - **3 giao diện**: Sáng, Tối và Trong suốt.
 - **Giao diện song ngữ** — chuyển Tiếng Việt / English trong Cài đặt.
 - **Quản lý model ngay trong app** — tải, cập nhật và chọn model dễ dàng.
-- **Hoạt động hoàn toàn offline**, dữ liệu chỉ nằm trên máy của bạn.
+- **100% offline & riêng tư** — không gửi âm thanh, văn bản hay bất kỳ dữ liệu nào ra ngoài; sau khi tải model, mọi tính năng chạy hoàn toàn không cần mạng.
 
 ## Cài đặt
 
