@@ -40,7 +40,7 @@ struct StageHeaderView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Sao chép")
+                .help(L("Sao chép"))
             }
         }
         .padding(.horizontal, 16)
@@ -101,7 +101,7 @@ struct StepContentView: View {
                 if step.text.isEmpty {
                     HStack(spacing: 9) {
                         ProgressView().controlSize(.small).scaleEffect(0.85)
-                        Text(step.status == .pending ? "Đang chờ…" : "Đang xử lý…")
+                        Text(step.status == .pending ? L("Đang chờ…") : L("Đang xử lý…"))
                             .font(uiFont(13.5))
                             .foregroundColor(Palette.ink2)
                     }
@@ -116,13 +116,13 @@ struct StepContentView: View {
                     BodyText(text: step.text)
                 }
             case .input:
-                OriginTag(text: "Văn bản nhập tay")
+                OriginTag(text: L("Văn bản nhập tay"))
                 BodyText(text: step.text)
             case .error:
                 if keepTextInError, !step.text.isEmpty {
                     BodyText(text: step.text, dim: true)
                 }
-                ErrorBoxView(message: step.error ?? "Có lỗi xảy ra")
+                ErrorBoxView(message: L(step.error ?? "Có lỗi xảy ra"))
             case .skipped:
                 Text(empty).placeholderStyle()
             }
@@ -204,12 +204,12 @@ struct LiveDraftView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 PulsingDot()
-                Text("ĐANG NGHE…")
+                Text(L("ĐANG NGHE…"))
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
                     .foregroundColor(Palette.red)
                 if let code = model.livePartialLang, !model.livePartial.isEmpty {
-                    Text(model.lang(code)?.native ?? code)
+                    Text(model.langName(code))
                         .font(uiFont(10, .semibold))
                         .foregroundColor(Palette.greenDeep)
                         .padding(.horizontal, 7)
@@ -234,8 +234,8 @@ struct LiveDraftView: View {
             }
             if model.livePartial.isEmpty {
                 Text(model.inputSourceKind == "system"
-                    ? "Đang phát video hoặc cuộc họp — câu hoàn chỉnh sẽ tự động được dịch và đọc."
-                    : "Nói vào micro — câu hoàn chỉnh sẽ tự động được dịch và đọc.")
+                    ? L("Đang phát video hoặc cuộc họp — câu hoàn chỉnh sẽ tự động được dịch và đọc.")
+                    : L("Nói vào micro — câu hoàn chỉnh sẽ tự động được dịch và đọc."))
                     .font(uiFont(12.8))
                     .lineSpacing(2)
                     .foregroundColor(Palette.ink3)
@@ -335,7 +335,7 @@ struct TextEntryView: View {
             }
             .buttonStyle(PressableStyle())
             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help("Gửi (Enter)")
+            .help(L("Gửi (Enter)"))
         }
         .padding(.leading, 12)
         .padding(.trailing, 5)
@@ -352,7 +352,7 @@ struct VoiceMenuView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("GIỌNG")
+            Text(L("GIỌNG"))
                 .font(uiFont(11, .bold))
                 .tracking(0.8)
                 .foregroundColor(Palette.ink3)
@@ -361,12 +361,12 @@ struct VoiceMenuView: View {
             } label: {
                 HStack(spacing: 6) {
                     if let v = model.voice(model.settings.voice) {
-                        Text("\(v.name) · \(v.gender) · \(v.region)")
+                        Text(model.voiceCaption(v))
                             .font(uiFont(12.5, .medium))
                             .foregroundColor(Palette.ink2)
                             .lineLimit(1)
                     } else {
-                        Text("Chọn giọng")
+                        Text(L("Chọn giọng"))
                             .font(uiFont(12.5, .medium))
                             .foregroundColor(Palette.ink2)
                     }
@@ -395,7 +395,7 @@ struct VoiceMenuView: View {
                                         Text(v.name)
                                             .font(uiFont(13, .semibold))
                                             .foregroundColor(Palette.ink)
-                                        Text("\(v.gender) · \(v.region)")
+                                        Text(model.voiceMeta(v))
                                             .font(uiFont(11))
                                             .foregroundColor(Palette.ink3)
                                     }
@@ -452,7 +452,7 @@ struct TtsPlayerView: View {
                     .shadow(color: Palette.green.opacity(0.35), radius: 6, x: 0, y: 4)
             }
             .buttonStyle(PressableStyle())
-            .help(playing ? "Dừng" : "Nghe lại")
+            .help(playing ? L("Dừng") : L("Nghe lại"))
 
             VStack(alignment: .leading, spacing: 7) {
                 GeometryReader { geo in
@@ -493,7 +493,7 @@ struct TtsPlayerView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Lưu tệp WAV")
+            .help(L("Lưu tệp WAV"))
         }
         .padding(12)
         .glassInset(radius: 16, tint: Palette.green.opacity(0.08), border: Palette.insetBorder)
@@ -518,17 +518,17 @@ struct SessionTranslationLine: View {
             }
         case .running:
             if job.mt.text.isEmpty {
-                waiting("Đang dịch…")
+                waiting(L("Đang dịch…"))
             } else {
                 StreamingText(text: job.mt.text)
             }
         case .pending:
-            waiting("Chờ dịch…")
+            waiting(L("Chờ dịch…"))
         case .error:
             if !job.mt.text.isEmpty {
                 BodyText(text: job.mt.text, dim: true)
             }
-            ErrorBoxView(message: job.mt.error ?? "Lỗi dịch")
+            ErrorBoxView(message: L(job.mt.error ?? "Lỗi dịch"))
         case .skipped:
             EmptyView()
         }
@@ -568,7 +568,7 @@ struct SpeedControlView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("TỐC ĐỘ")
+                Text(L("TỐC ĐỘ"))
                     .font(uiFont(11, .bold))
                     .tracking(0.7)
                     .foregroundColor(Palette.ink3)
@@ -583,7 +583,7 @@ struct SpeedControlView: View {
                 .controlSize(.small)
             SpeedTickMarks(speed: model.settings.tts_speed)
         }
-        .help("Tốc độ đọc của giọng TTS (0.25×–3×, mốc 0.25×) — đổi được ngay cả khi đang phát, áp dụng cho cả hàng đợi")
+        .help(L("Tốc độ đọc của giọng TTS (0.25×–3×, mốc 0.25×) — đổi được ngay cả khi đang phát, áp dụng cho cả hàng đợi"))
     }
 
     static func snapped(_ v: Double) -> Double {

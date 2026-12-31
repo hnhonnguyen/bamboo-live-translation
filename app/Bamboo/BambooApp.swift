@@ -42,31 +42,31 @@ struct BambooApp: App {
         .defaultSize(width: 1320, height: 860)
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("Cài đặt…") {
+                Button(L("Cài đặt…")) {
                     model.toggleDrawer(.settings)
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
-            CommandMenu("Dịch") {
-                Button(model.liveActive ? "Dừng mic" : "Bắt đầu dịch trực tiếp") {
+            CommandMenu(L("Dịch")) {
+                Button(model.liveActive ? L("Dừng mic") : L("Bắt đầu dịch trực tiếp")) {
                     model.toggleLive()
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
 
-                Button("Chọn tệp âm thanh…") {
+                Button(L("Chọn tệp âm thanh…")) {
                     model.pickFile()
                 }
                 .keyboardShortcut("o", modifiers: .command)
                 .disabled(model.liveActive)
 
-                Button(model.showHistory ? "Ẩn lịch sử" : "Hiện lịch sử") {
+                Button(model.showHistory ? L("Ẩn lịch sử") : L("Hiện lịch sử")) {
                     model.toggleHistory()
                 }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
 
                 Divider()
 
-                Button("Quản lý model…") {
+                Button(L("Quản lý model…")) {
                     model.toggleDrawer(.models)
                 }
                 .keyboardShortcut("b", modifiers: [.command, .shift])

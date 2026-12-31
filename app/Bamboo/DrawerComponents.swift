@@ -58,7 +58,7 @@ struct DrawerContainer<Content: View, Trailing: View>: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("Đóng (Esc)")
+                        .help(L("Đóng (Esc)"))
                     }
                 }
                 .padding(.horizontal, 22)

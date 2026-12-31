@@ -40,14 +40,14 @@ final class RustCore {
 
     private func call<T: Decodable>(_ type: T.Type, _ body: (OpaquePointer?) -> UnsafeMutablePointer<CChar>?) throws -> T {
         let ptr = body(handle)
-        guard let ptr else { throw RustError.message("Lỗi Rust không trả về dữ liệu") }
+        guard let ptr else { throw RustError.message(L("Lỗi Rust không trả về dữ liệu")) }
         let text = String(cString: ptr)
         bamboo_string_free(ptr)
         let env = try JSONDecoder().decode(APIResult<T>.self, from: Data(text.utf8))
         if env.ok, let data = env.data {
             return data
         }
-        throw RustError.message(env.error ?? "Lỗi không xác định từ lõi Rust")
+        throw RustError.message(L(env.error ?? "Lỗi không xác định từ lõi Rust"))
     }
 
     private func callEmpty(_ body: (OpaquePointer?) -> UnsafeMutablePointer<CChar>?) throws {

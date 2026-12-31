@@ -39,16 +39,16 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .light: return "Sáng"
-        case .dark: return "Tối"
-        case .glass: return "Trong suốt"
+        case .light: return L("Sáng")
+        case .dark: return L("Tối")
+        case .glass: return L("Trong suốt")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .light: return "Giấy dịu"
-        case .dark: return "Dịu mắt"
+        case .light: return L("Giấy dịu")
+        case .dark: return L("Dịu mắt")
         case .glass: return "Liquid Glass"
         }
     }

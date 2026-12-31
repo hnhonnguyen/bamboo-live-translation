@@ -35,13 +35,13 @@ final class MicCapture {
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
         guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
-            throw RustError.message("Không tìm thấy micro khả dụng")
+            throw RustError.message(L("Không tìm thấy micro khả dụng"))
         }
         guard let out = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false) else {
-            throw RustError.message("Không tạo được định dạng 16 kHz")
+            throw RustError.message(L("Không tạo được định dạng 16 kHz"))
         }
         guard let conv = AVAudioConverter(from: inFormat, to: out) else {
-            throw RustError.message("Không tạo được bộ chuyển đổi âm thanh")
+            throw RustError.message(L("Không tạo được bộ chuyển đổi âm thanh"))
         }
         conv.sampleRateConverterQuality = AVAudioQuality.high.rawValue
         converter = conv

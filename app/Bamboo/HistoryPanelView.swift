@@ -15,7 +15,7 @@ struct HistoryPanelView: View {
                     Image(systemName: "clock")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(Palette.ink3)
-                    Text("Lịch sử")
+                    Text(L("Lịch sử"))
                         .font(uiFont(14, .semibold))
                         .foregroundColor(Palette.ink)
                     Text("\(entries.count)")
@@ -29,7 +29,7 @@ struct HistoryPanelView: View {
                 Spacer()
                 if !entries.isEmpty {
                     if confirmClear.value {
-                        Button("Xác nhận xoá?") {
+                        Button(L("Xác nhận xoá?")) {
                             confirmClear.value = false
                             model.clearHistory()
                         }
@@ -40,7 +40,7 @@ struct HistoryPanelView: View {
                         .contentShape(Rectangle())
                         .buttonStyle(.plain)
                     } else {
-                        Button("Xoá hết") {
+                        Button(L("Xoá hết")) {
                             confirmClear.value = true
                             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
                                 confirmClear.value = false
@@ -95,10 +95,10 @@ struct HistoryPanelView: View {
             BambooIllustration()
                 .frame(width: 120, height: 96)
                 .padding(.bottom, 6)
-            Text("Chưa có lượt dịch nào.")
+            Text(L("Chưa có lượt dịch nào."))
                 .font(uiFont(13.5, .semibold))
                 .foregroundColor(Palette.ink2)
-            Text("Mỗi câu bạn nói, mỗi tệp hay văn bản gửi đi sẽ được lưu tại đây kèm đủ 3 bước.")
+            Text(L("Mỗi câu bạn nói, mỗi tệp hay văn bản gửi đi sẽ được lưu tại đây kèm đủ 3 bước."))
                 .font(uiFont(12))
                 .lineSpacing(2.5)
                 .foregroundColor(Palette.ink3)
@@ -181,7 +181,7 @@ struct LiveHistoryRow: View {
                 .background(Palette.red.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(partial.isEmpty ? "Đang nghe…" : partial)
+                Text(partial.isEmpty ? L("Đang nghe…") : partial)
                     .font(partial.isEmpty ? uiFont(13.5, .semibold) : serifFont(14.5))
                     .italic(partial.isEmpty ? false : true)
                     .lineSpacing(3)
@@ -189,7 +189,7 @@ struct LiveHistoryRow: View {
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Phiên trực tiếp · câu sẽ tự chốt khi ngắt hơi")
+                Text(L("Phiên trực tiếp · câu sẽ tự chốt khi ngắt hơi"))
                     .font(uiFont(12))
                     .foregroundColor(Palette.ink3)
             }
@@ -219,14 +219,14 @@ struct SessionHistoryCard: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text(group.sourceLabel)
+                        Text(L(group.sourceLabel))
                             .font(uiFont(12.5, .semibold))
                             .foregroundColor(Palette.ink)
                             .lineLimit(1)
                         if group.active {
                             HStack(spacing: 4) {
                                 Circle().fill(Palette.redBright).frame(width: 5, height: 5)
-                                Text("trực tiếp")
+                                Text(L("trực tiếp"))
                                     .font(uiFont(10.5, .semibold))
                                     .foregroundColor(Palette.red)
                             }
@@ -236,7 +236,7 @@ struct SessionHistoryCard: View {
                             .clipShape(Capsule())
                         }
                     }
-                    Text("\(model.langCodeLabel(group.srcLang)) → \(model.langCodeLabel(group.tgtLang)) · \(formatTimeOfDay(group.startedAt)) · \(group.count) câu")
+                    Text("\(model.langCodeLabel(group.srcLang)) → \(model.langCodeLabel(group.tgtLang)) · \(formatTimeOfDay(group.startedAt)) · \(L10n.sentenceCount(group.count))")
                         .font(uiFont(10.5, .medium))
                         .foregroundColor(Palette.ink3)
                         .lineLimit(1)
@@ -257,7 +257,7 @@ struct SessionHistoryCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Xoá cả phiên này")
+                    .help(L("Xoá cả phiên này"))
                 }
             }
 
@@ -277,7 +277,7 @@ struct SessionHistoryCard: View {
                         PulsingDot()
                             .scaleEffect(0.7)
                             .frame(width: 10, height: 14)
-                        Text(model.livePartial.isEmpty ? "Đang nghe…" : model.livePartial)
+                        Text(model.livePartial.isEmpty ? L("Đang nghe…") : model.livePartial)
                             .font(model.livePartial.isEmpty ? uiFont(12.5) : serifFont(13.5))
                             .italic(!model.livePartial.isEmpty)
                             .lineSpacing(2.5)
@@ -392,7 +392,7 @@ struct HistoryRowView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Xoá")
+                .help(L("Xoá"))
             }
         }
         .padding(.leading, 10)
@@ -445,19 +445,19 @@ struct HistoryRowView: View {
     }
 
     private var titleText: String {
-        if job.input_step == 3 { return job.mt.text.isEmpty ? "Văn bản đích" : job.mt.text }
+        if job.input_step == 3 { return job.mt.text.isEmpty ? L("Văn bản đích") : job.mt.text }
         if !job.asr.text.isEmpty { return job.asr.text }
-        if job.asr.status == .error { return "Không nhận dạng được" }
-        if job.asr.status == .running { return "Đang nhận dạng…" }
-        return job.source_label
+        if job.asr.status == .error { return L("Không nhận dạng được") }
+        if job.asr.status == .running { return L("Đang nhận dạng…") }
+        return L(job.source_label)
     }
 
     private var subtitleText: String {
-        if job.input_step == 3 { return "Đọc trực tiếp văn bản đích" }
+        if job.input_step == 3 { return L("Đọc trực tiếp văn bản đích") }
         if !job.mt.text.isEmpty { return job.mt.text }
-        if job.mt.status == .error { return job.mt.error ?? "Lỗi dịch" }
-        if job.mt.status == .running { return "Đang dịch…" }
-        if job.mt.status == .pending { return "Chờ dịch…" }
+        if job.mt.status == .error { return L(job.mt.error ?? "Lỗi dịch") }
+        if job.mt.status == .running { return L("Đang dịch…") }
+        if job.mt.status == .pending { return L("Chờ dịch…") }
         return ""
     }
 

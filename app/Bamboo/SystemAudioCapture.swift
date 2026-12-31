@@ -97,14 +97,14 @@ final class SystemAudioCapture {
         var device = AudioObjectID(kAudioObjectUnknown)
         let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &device)
         guard status == noErr, device != kAudioObjectUnknown else {
-            throw RustError.message("Không tìm thấy thiết bị âm thanh đầu ra")
+            throw RustError.message(L("Không tìm thấy thiết bị âm thanh đầu ra"))
         }
         return device
     }
 
     private static func deviceUID(_ device: AudioObjectID) throws -> String {
         guard let uid = readString(device, kAudioDevicePropertyDeviceUID) else {
-            throw RustError.message("Không đọc được UID thiết bị âm thanh đầu ra")
+            throw RustError.message(L("Không đọc được UID thiết bị âm thanh đầu ra"))
         }
         return uid
     }
@@ -202,7 +202,7 @@ final class SystemAudioCapture {
         } else {
             let objects: [AudioObjectID] = includePids.compactMap { Self.processObject(forPID: $0) }
             guard !objects.isEmpty else {
-                throw RustError.message("Ứng dụng đã chọn không còn phát âm thanh. Hãy chọn “Toàn bộ âm thanh máy” hoặc mở lại danh sách.")
+                throw RustError.message(L("Ứng dụng đã chọn không còn phát âm thanh. Hãy chọn “Toàn bộ âm thanh máy” hoặc mở lại danh sách."))
             }
             description = CATapDescription(stereoMixdownOfProcesses: objects)
         }
@@ -214,7 +214,7 @@ final class SystemAudioCapture {
         var newTap = AudioObjectID(kAudioObjectUnknown)
         let tapStatus = AudioHardwareCreateProcessTap(description, &newTap)
         guard tapStatus == noErr, newTap != kAudioObjectUnknown else {
-            throw RustError.message("Không tạo được bộ thu âm thanh máy (Core Audio \(tapStatus))")
+            throw RustError.message(L("Không tạo được bộ thu âm thanh máy (Core Audio {0})", tapStatus))
         }
         tapID = newTap
 
@@ -225,12 +225,12 @@ final class SystemAudioCapture {
             var fmtAddr = Self.address(kAudioTapPropertyFormat)
             let fmtStatus = AudioObjectGetPropertyData(tapID, &fmtAddr, 0, nil, &fmtSize, &asbd)
             guard fmtStatus == noErr, let inFormat = AVAudioFormat(streamDescription: &asbd) else {
-                throw RustError.message("Không đọc được định dạng luồng âm thanh máy")
+                throw RustError.message(L("Không đọc được định dạng luồng âm thanh máy"))
             }
             guard let out = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false),
                   let conv = AVAudioConverter(from: inFormat, to: out)
             else {
-                throw RustError.message("Không tạo được bộ chuyển đổi âm thanh máy")
+                throw RustError.message(L("Không tạo được bộ chuyển đổi âm thanh máy"))
             }
             conv.sampleRateConverterQuality = AVAudioQuality.high.rawValue
             tapFormat = inFormat
@@ -255,7 +255,7 @@ final class SystemAudioCapture {
             var newAggregate = AudioObjectID(kAudioObjectUnknown)
             let aggStatus = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &newAggregate)
             guard aggStatus == noErr, newAggregate != kAudioObjectUnknown else {
-                throw RustError.message("Không tạo được thiết bị thu âm thanh máy (Core Audio \(aggStatus))")
+                throw RustError.message(L("Không tạo được thiết bị thu âm thanh máy (Core Audio {0})", aggStatus))
             }
             aggregateID = newAggregate
 
@@ -264,13 +264,13 @@ final class SystemAudioCapture {
                 self?.deliver(inputData)
             }
             guard ioStatus == noErr, let procID else {
-                throw RustError.message("Không đăng ký được luồng đọc âm thanh máy (Core Audio \(ioStatus))")
+                throw RustError.message(L("Không đăng ký được luồng đọc âm thanh máy (Core Audio {0})", ioStatus))
             }
             ioProcID = procID
 
             let startStatus = AudioDeviceStart(aggregateID, procID)
             guard startStatus == noErr else {
-                throw RustError.message("Không khởi động được bộ thu âm thanh máy (Core Audio \(startStatus))")
+                throw RustError.message(L("Không khởi động được bộ thu âm thanh máy (Core Audio {0})", startStatus))
             }
             running = true
         } catch {

@@ -82,7 +82,7 @@ struct DropOverlayView: View {
                 Image(systemName: "waveform.badge.plus")
                     .font(.system(size: 34, weight: .medium))
                     .foregroundColor(Palette.greenDeep)
-                Text("Thả tệp âm thanh để phiên dịch")
+                Text(L("Thả tệp âm thanh để phiên dịch"))
                     .font(displayFont(24, .bold))
                     .foregroundColor(Palette.ink)
                     .padding(.top, 6)
@@ -114,7 +114,7 @@ struct SplashView: View {
                     .controlSize(.small)
                     .offset(y: 52)
             }
-            Text("Đang khởi động Bamboo…")
+            Text(L("Đang khởi động Bamboo…"))
                 .font(uiFont(13.5))
                 .foregroundColor(Palette.ink2)
                 .padding(.top, 22)

@@ -8,12 +8,13 @@ struct SettingsDrawerView: View {
     var body: some View {
         DrawerContainer(
             width: 460,
-            title: "Cài đặt",
+            title: L("Cài đặt"),
             subtitle: "Bamboo Live Translation v\(model.version)",
             onClose: { model.drawer = nil },
             trailing: { EmptyView() }
         ) {
             VStack(alignment: .leading, spacing: 22) {
+                languageSection
                 themeSection
                 ttsSection
                 liveSection
@@ -31,11 +32,55 @@ struct SettingsDrawerView: View {
         Rectangle().fill(Palette.divider).frame(height: 1)
     }
 
+    // MARK: - Language
+
+    private var languageSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DrawerSectionTitle(title: L("Ngôn ngữ giao diện"), detail: L("Tiếng Việt · English"))
+                .padding(.bottom, 2)
+            rowDivider()
+            HStack(spacing: 8) {
+                languageCard(code: "vi", name: "Tiếng Việt")
+                languageCard(code: "en", name: "English")
+            }
+            .padding(.vertical, 12)
+            rowDivider()
+        }
+    }
+
+    private func languageCard(code: String, name: String) -> some View {
+        let selected = model.settings.ui_language == code
+        return Button {
+            model.update { $0.ui_language = code }
+        } label: {
+            HStack(spacing: 7) {
+                Text(code.uppercased())
+                    .font(uiFont(9.5, .bold))
+                    .foregroundColor(selected ? Palette.greenDeep : Palette.ink3)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background((selected ? Palette.green.opacity(0.18) : Palette.neutralFill), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                Text(name)
+                    .font(uiFont(13.5, .semibold))
+            }
+            .foregroundColor(selected ? Palette.greenDeep : Palette.ink2)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .glassInset(
+                radius: 13,
+                tint: selected ? Palette.green.opacity(0.18) : Palette.insetFill,
+                border: selected ? Palette.green.opacity(0.42) : Palette.insetBorder
+            )
+        }
+        .buttonStyle(PressableStyle())
+        .help(L("Đổi ngôn ngữ hiển thị của ứng dụng"))
+    }
+
     // MARK: - Theme
 
     private var themeSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DrawerSectionTitle(title: "Giao diện", detail: "Sáng · Tối · Trong suốt")
+            DrawerSectionTitle(title: L("Giao diện"), detail: L("Sáng · Tối · Trong suốt"))
                 .padding(.bottom, 2)
             rowDivider()
             HStack(spacing: 8) {
@@ -44,7 +89,7 @@ struct SettingsDrawerView: View {
                 }
             }
             .padding(.vertical, 12)
-            Text("**Trong suốt** dùng cửa sổ kính thật, thấy desktop phía sau và tự theo chế độ Sáng/Tối của macOS.")
+            Text(L("**Trong suốt** dùng cửa sổ kính thật, thấy desktop phía sau và tự theo chế độ Sáng/Tối của macOS."))
                 .font(uiFont(11.5))
                 .lineSpacing(2)
                 .foregroundColor(Palette.ink3)
@@ -84,22 +129,22 @@ struct SettingsDrawerView: View {
             )
         }
         .buttonStyle(PressableStyle())
-        .help(theme == .glass ? "Cửa sổ trong suốt, thấy desktop phía sau" : "Giao diện \(theme.title.lowercased())")
+        .help(theme == .glass ? L("Cửa sổ trong suốt, thấy desktop phía sau") : L("Giao diện {0}", L(theme.title).lowercased()))
     }
 
     // MARK: - TTS
 
     private var ttsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DrawerSectionTitle(title: "Đọc thành tiếng", detail: "VietTiny · macOS say")
+            DrawerSectionTitle(title: L("Đọc thành tiếng"), detail: "VietTiny · macOS say")
                 .padding(.bottom, 2)
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Tự động đọc bản dịch")
+                    Text(L("Tự động đọc bản dịch"))
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
-                    Text("Phát âm thanh ngay khi dịch xong (kể cả câu mới trong phiên mic).")
+                    Text(L("Phát âm thanh ngay khi dịch xong (kể cả câu mới trong phiên mic)."))
                         .font(uiFont(12))
                         .lineSpacing(2)
                         .foregroundColor(Palette.ink3)
@@ -114,10 +159,10 @@ struct SettingsDrawerView: View {
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Bật đọc thành tiếng (TTS)")
+                    Text(L("Bật đọc thành tiếng (TTS)"))
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
-                    Text("Tắt để chỉ dùng nhận dạng + dịch, tiết kiệm CPU.")
+                    Text(L("Tắt để chỉ dùng nhận dạng + dịch, tiết kiệm CPU."))
                         .font(uiFont(12))
                         .lineSpacing(2)
                         .foregroundColor(Palette.ink3)
@@ -136,14 +181,14 @@ struct SettingsDrawerView: View {
 
     private var liveSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DrawerSectionTitle(title: "Phiên trực tiếp", detail: "TinyASR streaming")
+            DrawerSectionTitle(title: L("Phiên trực tiếp"), detail: "TinyASR streaming")
                 .padding(.bottom, 2)
             rowDivider()
             VStack(alignment: .leading, spacing: 10) {
-                Text("Beam của lượt đọc lại toàn ngữ cảnh")
+                Text(L("Beam của lượt đọc lại toàn ngữ cảnh"))
                     .font(uiFont(13.5, .semibold))
                     .foregroundColor(Palette.ink)
-                Text("1 = nhanh nhất (greedy), 4 = cân bằng (mặc định), 8 = chính xác nhất nhưng tốn CPU hơn. Chữ hiện trực tiếp luôn dùng greedy.")
+                Text(L("1 = nhanh nhất (greedy), 4 = cân bằng (mặc định), 8 = chính xác nhất nhưng tốn CPU hơn. Chữ hiện trực tiếp luôn dùng greedy."))
                     .font(uiFont(12))
                     .lineSpacing(2)
                     .foregroundColor(Palette.ink3)
@@ -181,12 +226,12 @@ struct SettingsDrawerView: View {
 
     private var mtSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DrawerSectionTitle(title: "Dịch", detail: "Hy-MT2")
+            DrawerSectionTitle(title: L("Dịch"), detail: "Hy-MT2")
                 .padding(.bottom, 2)
             rowDivider()
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 4) {
-                    Text("Nhiệt độ (temperature): ")
+                    Text(L("Nhiệt độ (temperature): "))
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
                     Text(String(format: "%.2f", tempDraft.value))
@@ -194,7 +239,7 @@ struct SettingsDrawerView: View {
                         .monospacedDigit()
                         .foregroundColor(Palette.greenDeep)
                 }
-                Text("Khuyến nghị 0.70 của Tencent. Giảm về 0.2–0.4 nếu muốn bản dịch ổn định, ít sáng tạo.")
+                Text(L("Khuyến nghị 0.70 của Tencent. Giảm về 0.2–0.4 nếu muốn bản dịch ổn định, ít sáng tạo."))
                     .font(uiFont(12))
                     .lineSpacing(2)
                     .foregroundColor(Palette.ink3)
@@ -211,10 +256,10 @@ struct SettingsDrawerView: View {
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Độ dài tối đa mỗi lượt dịch")
+                    Text(L("Độ dài tối đa mỗi lượt dịch"))
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
-                    Text("Giới hạn token sinh ra cho mỗi đoạn (64–4096).")
+                    Text(L("Giới hạn token sinh ra cho mỗi đoạn (64–4096)."))
                         .font(uiFont(12))
                         .foregroundColor(Palette.ink3)
                 }
@@ -240,7 +285,7 @@ struct SettingsDrawerView: View {
 
     private var dataSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DrawerSectionTitle(title: "Dữ liệu", detail: "Lưu trên máy")
+            DrawerSectionTitle(title: L("Dữ liệu"), detail: L("Lưu trên máy"))
                 .padding(.bottom, 2)
             rowDivider()
             Text(model.dataDir)
@@ -256,21 +301,21 @@ struct SettingsDrawerView: View {
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Xoá toàn bộ lịch sử")
+                    Text(L("Xoá toàn bộ lịch sử"))
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
-                    Text("Xoá các lượt dịch đã lưu và tệp âm thanh đã tạo.")
+                    Text(L("Xoá các lượt dịch đã lưu và tệp âm thanh đã tạo."))
                         .font(uiFont(12))
                         .foregroundColor(Palette.ink3)
                 }
                 Spacer(minLength: 8)
                 if confirmClear.value {
-                    MiniButton(title: "Xác nhận xoá", kind: .danger) {
+                    MiniButton(title: L("Xác nhận xoá"), kind: .danger) {
                         confirmClear.value = false
                         model.clearHistory()
                     }
                 } else {
-                    MiniButton(title: "Xoá", systemImage: "trash") {
+                    MiniButton(title: L("Xoá"), systemImage: "trash") {
                         confirmClear.value = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
                             confirmClear.value = false

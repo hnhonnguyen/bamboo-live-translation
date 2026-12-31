@@ -169,6 +169,8 @@ struct Settings: Codable, Equatable {
     var tts_speed: Double
     /// UI theme: "light", "dark", or "glass" (transparent Liquid Glass window).
     var theme: String
+    /// UI language: "vi" or "en".
+    var ui_language: String
 
     static let `default` = Settings(
         source_lang: "vi",
@@ -181,7 +183,8 @@ struct Settings: Codable, Equatable {
         mt_temperature: 0.7,
         max_new_tokens: 2048,
         tts_speed: 1.0,
-        theme: "light"
+        theme: "light",
+        ui_language: "vi"
     )
 }
 

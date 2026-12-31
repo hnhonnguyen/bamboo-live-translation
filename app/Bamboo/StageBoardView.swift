@@ -80,7 +80,7 @@ struct JobBarView: View {
                     srcLang: job.src_lang,
                     tgtLang: job.tgt_lang,
                     count: nil,
-                    deleteHelp: "Xoá mục này",
+                    deleteHelp: L("Xoá mục này"),
                     onDelete: { model.deleteJob(job.id) }
                 )
             case .session(let group)?:
@@ -92,11 +92,11 @@ struct JobBarView: View {
                     srcLang: group.srcLang,
                     tgtLang: group.tgtLang,
                     count: group.count,
-                    deleteHelp: "Xoá cả phiên này",
+                    deleteHelp: L("Xoá cả phiên này"),
                     onDelete: { model.deleteSession(group.id) }
                 )
             case nil:
-                Text("Chưa có lượt dịch nào — hãy bắt đầu ở bất kỳ bước nào bên dưới.")
+                Text(L("Chưa có lượt dịch nào — hãy bắt đầu ở bất kỳ bước nào bên dưới."))
                     .font(uiFont(12.5))
                     .foregroundColor(Palette.ink3)
                     .frame(maxWidth: .infinity)
@@ -124,7 +124,7 @@ struct JobBarView: View {
             HStack(spacing: 6) {
                 Image(systemName: sourceIcon(source))
                     .font(.system(size: 10.5, weight: .semibold))
-                Text(label)
+                Text(L(label))
                     .lineLimit(1)
             }
             .font(uiFont(12, .semibold))
@@ -139,7 +139,7 @@ struct JobBarView: View {
                 .foregroundColor(Palette.ink3)
 
             if let count, count > 0 {
-                Text("\(count) câu")
+                Text(L10n.sentenceCount(count))
                     .font(uiFont(11.5, .semibold))
                     .foregroundColor(Palette.ink2)
                     .padding(.horizontal, 8)
@@ -149,7 +149,7 @@ struct JobBarView: View {
             }
 
             if live {
-                Text("trực tiếp")
+                Text(L("trực tiếp"))
                     .font(uiFont(11, .semibold))
                     .foregroundColor(Palette.red)
                     .padding(.horizontal, 8)
@@ -161,11 +161,11 @@ struct JobBarView: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 6) {
-                Text(model.lang(srcLang)?.native ?? srcLang)
+                Text(model.langName(srcLang))
                 Image(systemName: "arrow.right")
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundColor(Palette.ink4)
-                Text(model.lang(tgtLang)?.native ?? tgtLang)
+                Text(model.langName(tgtLang))
             }
             .font(uiFont(12.5, .medium))
             .foregroundColor(Palette.ink2)
@@ -236,17 +236,17 @@ struct DialoguePaneView: View {
 
     private var srcCode: String { draftOnly ? model.settings.source_lang : (session?.srcLang ?? job?.src_lang ?? model.settings.source_lang) }
     private var tgtCode: String { draftOnly ? model.settings.target_lang : (session?.tgtLang ?? job?.tgt_lang ?? model.settings.target_lang) }
-    private var srcNative: String { model.lang(srcCode)?.native ?? srcCode }
-    private var tgtNative: String { model.lang(tgtCode)?.native ?? tgtCode }
+    private var srcNative: String { model.langName(srcCode) }
+    private var tgtNative: String { model.langName(tgtCode) }
 
     private var copyOriginal: String { rows.map { $0.asr.text }.filter { !$0.isEmpty }.joined(separator: "\n") }
     private var copyTranslation: String { rows.map { $0.mt.text }.filter { !$0.isEmpty }.joined(separator: "\n") }
 
     private var emptyText: String {
         if draftOnly { return "" }
-        if session != nil { return "Phiên nghe này chưa có câu nào." }
-        if model.liveActive { return "Đang nghe — câu đầu tiên sẽ hiện ngay khi bạn ngắt hơi." }
-        return "Chưa có gì — hãy nói vào mic, chọn âm thanh máy, thả tệp, hoặc gõ văn bản nguồn bên dưới."
+        if session != nil { return L("Phiên nghe này chưa có câu nào.") }
+        if model.liveActive { return L("Đang nghe — câu đầu tiên sẽ hiện ngay khi bạn ngắt hơi.") }
+        return L("Chưa có gì — hãy nói vào mic, chọn âm thanh máy, thả tệp, hoặc gõ văn bản nguồn bên dưới.")
     }
 
     /// Changes whenever the list content grows → auto-scroll to the newest sentence at the bottom.
@@ -316,7 +316,7 @@ struct DialoguePaneView: View {
                 .background(Palette.green.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Nghe & Dịch")
+                Text(L("Nghe & Dịch"))
                     .font(uiFont(15.5, .semibold))
                     .foregroundColor(Palette.ink)
                 Text("TinyASR → Hy-MT2 · \(srcNative) → \(tgtNative)")
@@ -328,21 +328,21 @@ struct DialoguePaneView: View {
             Spacer(minLength: 4)
             if !copyTranslation.isEmpty {
                 Button {
-                    model.copyText(copyTranslation, label: "Bản dịch")
+                    model.copyText(copyTranslation, label: L("Bản dịch"))
                 } label: {
                     copyIcon("character.bubble")
                 }
                 .buttonStyle(.plain)
-                .help("Sao chép bản dịch")
+                .help(L("Sao chép bản dịch"))
             }
             if !copyOriginal.isEmpty {
                 Button {
-                    model.copyText(copyOriginal, label: "Bản gốc")
+                    model.copyText(copyOriginal, label: L("Bản gốc"))
                 } label: {
                     copyIcon("text.alignleft")
                 }
                 .buttonStyle(.plain)
-                .help("Sao chép bản gốc")
+                .help(L("Sao chép bản gốc"))
             }
         }
         .padding(.horizontal, 16)
@@ -366,7 +366,7 @@ struct DialoguePaneView: View {
                 liveButton
                 fileButton
             }
-            TextEntryView(placeholder: "Gõ văn bản nguồn để dịch…", text: $sourceBox.value) {
+            TextEntryView(placeholder: L("Gõ văn bản nguồn để dịch…"), text: $sourceBox.value) {
                 let text = sourceBox.value
                 sourceBox.value = ""
                 model.submitSource(text)
@@ -383,7 +383,7 @@ struct DialoguePaneView: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "stop.fill").font(.system(size: 10.5, weight: .bold))
-                    Text(isSystem ? "Dừng nghe" : "Dừng mic")
+                    Text(isSystem ? L("Dừng nghe") : L("Dừng mic"))
                 }
                 .font(uiFont(13.5, .semibold))
                 .foregroundColor(.white)
@@ -416,7 +416,7 @@ struct DialoguePaneView: View {
             .buttonStyle(PressableStyle())
             .disabled(model.liveStarting || !model.canLive)
             .opacity(model.liveStarting ? 0.8 : 1)
-            .help(model.liveDisabledReason ?? "Bắt đầu một phiên nghe mới (⌘⇧M)")
+            .help(model.liveDisabledReason ?? L("Bắt đầu một phiên nghe mới (⌘⇧M)"))
         }
     }
 
@@ -426,7 +426,7 @@ struct DialoguePaneView: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "waveform").font(.system(size: 12.5, weight: .medium))
-                Text("Tệp âm thanh")
+                Text(L("Tệp âm thanh"))
             }
             .font(uiFont(13.5, .semibold))
             .foregroundColor(model.liveActive ? Palette.ink3.opacity(0.5) : Palette.ink2)
@@ -437,7 +437,7 @@ struct DialoguePaneView: View {
         .buttonStyle(PressableStyle())
         .disabled(model.liveActive)
         .opacity(model.liveActive ? 0.55 : 1)
-        .help("Chọn tệp âm thanh (hoặc kéo thả vào cửa sổ)")
+        .help(L("Chọn tệp âm thanh (hoặc kéo thả vào cửa sổ)"))
     }
 
     private var isSystem: Bool { model.inputSourceKind == "system" }
@@ -445,12 +445,12 @@ struct DialoguePaneView: View {
 
     private var liveButtonTitle: String {
         if model.liveStarting {
-            return isSystem ? "Đang kết nối…" : "Đang mở mic…"
+            return isSystem ? L("Đang kết nối…") : L("Đang mở mic…")
         }
         if isSystem {
-            return "Bắt đầu nghe"
+            return L("Bắt đầu nghe")
         }
-        return "Nói vào mic"
+        return L("Nói vào mic")
     }
 
 }
@@ -480,14 +480,14 @@ struct DialogueRow: View {
             }
         case .input:
             VStack(alignment: .leading, spacing: 6) {
-                OriginTag(text: job.input_step == 3 ? "Văn bản đích nhập tay" : "Văn bản nguồn nhập tay")
+                OriginTag(text: job.input_step == 3 ? L("Văn bản đích nhập tay") : L("Văn bản nguồn nhập tay"))
                 BodyText(text: job.mt.text)
             }
         case .running:
             if job.mt.text.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).scaleEffect(0.78)
-                    Text("Đang dịch…").font(uiFont(13.5)).foregroundColor(Palette.ink3)
+                    Text(L("Đang dịch…")).font(uiFont(13.5)).foregroundColor(Palette.ink3)
                 }
                 .frame(height: 24)
             } else {
@@ -496,17 +496,17 @@ struct DialogueRow: View {
         case .pending:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small).scaleEffect(0.78)
-                Text("Chờ dịch…").font(uiFont(13.5)).foregroundColor(Palette.ink3)
+                Text(L("Chờ dịch…")).font(uiFont(13.5)).foregroundColor(Palette.ink3)
             }
             .frame(height: 24)
         case .error:
             if !job.mt.text.isEmpty {
                 BodyText(text: job.mt.text, dim: true)
             }
-            ErrorBoxView(message: job.mt.error ?? "Lỗi dịch")
+            ErrorBoxView(message: L(job.mt.error ?? "Lỗi dịch"))
         case .skipped:
             if job.input_step == 3 {
-                Text("Bỏ qua — chỉ đọc thành tiếng bên phải.").placeholderStyle()
+                Text(L("Bỏ qua — chỉ đọc thành tiếng bên phải.")).placeholderStyle()
             }
         }
     }
@@ -519,7 +519,7 @@ struct DialogueRow: View {
             }
         case .input:
             VStack(alignment: .leading, spacing: 3) {
-                Text("VĂN BẢN NGUỒN")
+                Text(L("VĂN BẢN NGUỒN"))
                     .font(uiFont(9.5, .bold))
                     .tracking(0.8)
                     .foregroundColor(Palette.ink3)
@@ -529,7 +529,7 @@ struct DialogueRow: View {
             if job.asr.text.isEmpty {
                 HStack(spacing: 7) {
                     ProgressView().controlSize(.small).scaleEffect(0.72)
-                    Text("Đang nhận dạng…").font(uiFont(12.5)).foregroundColor(Palette.ink3)
+                    Text(L("Đang nhận dạng…")).font(uiFont(12.5)).foregroundColor(Palette.ink3)
                 }
             } else {
                 originalText(job.asr.text)
@@ -537,13 +537,13 @@ struct DialogueRow: View {
         case .pending:
             HStack(spacing: 7) {
                 ProgressView().controlSize(.small).scaleEffect(0.72)
-                Text("Chờ nhận dạng…").font(uiFont(12.5)).foregroundColor(Palette.ink3)
+                Text(L("Chờ nhận dạng…")).font(uiFont(12.5)).foregroundColor(Palette.ink3)
             }
         case .error:
-            ErrorBoxView(message: job.asr.error ?? "Lỗi nhận dạng")
+            ErrorBoxView(message: L(job.asr.error ?? "Lỗi nhận dạng"))
         case .skipped:
             if job.input_step == 3 {
-                Text("Không có câu gốc — đầu vào là văn bản đích.")
+                Text(L("Không có câu gốc — đầu vào là văn bản đích."))
                     .font(uiFont(11.5))
                     .foregroundColor(Palette.ink4)
             }
@@ -560,7 +560,7 @@ struct DialogueRow: View {
                     .padding(.top, 3)
             }
             if let detected = job.detected_lang, !detected.isEmpty {
-                Text(model.lang(detected)?.native ?? detected)
+                Text(model.langName(detected))
                     .font(uiFont(10, .semibold))
                     .foregroundColor(Palette.greenDeep)
                     .padding(.horizontal, 6)
@@ -589,12 +589,12 @@ struct LiveDraftRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 PulsingDot()
-                Text("ĐANG NGHE…")
+                Text(L("ĐANG NGHE…"))
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
                     .foregroundColor(Palette.red)
                 if let code = model.livePartialLang, !model.livePartial.isEmpty {
-                    Text(model.lang(code)?.native ?? code)
+                    Text(model.langName(code))
                         .font(uiFont(10, .semibold))
                         .foregroundColor(Palette.greenDeep)
                         .padding(.horizontal, 7)
@@ -619,8 +619,8 @@ struct LiveDraftRow: View {
             }
             if model.livePartial.isEmpty {
                 Text(model.inputSourceKind == "system"
-                    ? "Đang phát video hoặc cuộc họp — câu hoàn chỉnh sẽ tự động được dịch và đọc."
-                    : "Nói vào micro — câu hoàn chỉnh sẽ tự động được dịch và đọc.")
+                    ? L("Đang phát video hoặc cuộc họp — câu hoàn chỉnh sẽ tự động được dịch và đọc.")
+                    : L("Nói vào micro — câu hoàn chỉnh sẽ tự động được dịch và đọc."))
                     .font(uiFont(12.8))
                     .lineSpacing(2)
                     .foregroundColor(Palette.ink3)
@@ -659,7 +659,7 @@ struct InputSourcePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("NGUỒN NGHE")
+            Text(L("NGUỒN NGHE"))
                 .font(uiFont(9.5, .bold))
                 .tracking(0.9)
                 .foregroundColor(Palette.ink3)
@@ -671,7 +671,7 @@ struct InputSourcePicker: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "mic.fill").font(.system(size: 10.5, weight: .semibold))
-                    Text("Micro")
+                    Text(L("Micro"))
                 }
                 .font(uiFont(12, .semibold))
                 .foregroundColor(isMic ? Palette.greenDeep : Palette.ink2)
@@ -684,7 +684,7 @@ struct InputSourcePicker: View {
             }
             .buttonStyle(PressableStyle())
             .disabled(locked)
-            .help("Nghe từ micro của máy")
+            .help(L("Nghe từ micro của máy"))
 
             // Computer audio (all, or one app)
             Button {
@@ -694,7 +694,7 @@ struct InputSourcePicker: View {
                 HStack(spacing: 5) {
                     Image(systemName: isMic ? "display" : "speaker.wave.2.fill")
                         .font(.system(size: 10.5, weight: .semibold))
-                    Text(isMic ? "Âm thanh máy" : model.inputSourceCaption)
+                    Text(isMic ? L("Âm thanh máy") : model.inputSourceCaption)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Image(systemName: "chevron.down")
@@ -712,7 +712,7 @@ struct InputSourcePicker: View {
             }
             .buttonStyle(PressableStyle())
             .disabled(locked)
-            .help("Nghe âm thanh phát ra từ máy (họp, YouTube…) hoặc từ một ứng dụng")
+            .help(L("Nghe âm thanh phát ra từ máy (họp, YouTube…) hoặc từ một ứng dụng"))
             .popover(isPresented: $open.value, arrowEdge: .bottom) {
                 SystemSourcePopover(apps: apps.value, current: model.inputSource) { source in
                     open.value = false
@@ -737,15 +737,15 @@ struct SystemSourcePopover: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     PopoverRow(
                         icon: "display",
-                        title: "Toàn bộ âm thanh máy",
-                        subtitle: "Mọi âm thanh phát ra từ máy, trừ âm thanh của Bamboo",
+                        title: L("Toàn bộ âm thanh máy"),
+                        subtitle: L("Mọi âm thanh phát ra từ máy, trừ âm thanh của Bamboo"),
                         selected: current == .systemAll
                     ) {
                         onPick(.systemAll)
                     }
 
                     if !apps.isEmpty {
-                        Text("ỨNG DỤNG ĐANG PHÁT ÂM THANH")
+                        Text(L("ỨNG DỤNG ĐANG PHÁT ÂM THANH"))
                             .font(uiFont(10, .bold))
                             .tracking(0.9)
                             .foregroundColor(Palette.ink3)
@@ -756,14 +756,14 @@ struct SystemSourcePopover: View {
                             PopoverRow(
                                 icon: "app",
                                 title: app.name,
-                                subtitle: app.isPlaying ? "Chỉ nghe âm thanh từ ứng dụng này" : "Ứng dụng đang mở âm thanh",
+                                subtitle: app.isPlaying ? L("Chỉ nghe âm thanh từ ứng dụng này") : L("Ứng dụng đang mở âm thanh"),
                                 selected: current == .systemApp(app)
                             ) {
                                 onPick(.systemApp(app))
                             }
                         }
                     } else {
-                        Text("Chưa có ứng dụng nào đang phát âm thanh. Hãy mở video hoặc cuộc họp rồi mở lại menu này.")
+                        Text(L("Chưa có ứng dụng nào đang phát âm thanh. Hãy mở video hoặc cuộc họp rồi mở lại menu này."))
                             .font(uiFont(11.5))
                             .lineSpacing(2)
                             .foregroundColor(Palette.ink3)
@@ -775,7 +775,7 @@ struct SystemSourcePopover: View {
             }
             .frame(width: 300, height: apps.isEmpty ? 190 : 340)
 
-            Text("Apple không cho phép chọn từng cửa sổ — chỉ theo ứng dụng.")
+            Text(L("Apple không cho phép chọn từng cửa sổ — chỉ theo ứng dụng."))
                 .font(uiFont(10.5))
                 .foregroundColor(Palette.ink4)
                 .padding(.horizontal, 14)
@@ -849,7 +849,7 @@ struct ExportMenuButton: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 10.5, weight: .semibold))
-                    Text("Xuất").font(uiFont(12, .semibold))
+                    Text(L("Xuất")).font(uiFont(12, .semibold))
                     Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).opacity(0.65)
                 }
                 .foregroundColor(Palette.ink2)
@@ -858,7 +858,7 @@ struct ExportMenuButton: View {
                 .liquidGlassCapsule(interactive: true)
             }
             .buttonStyle(PressableStyle())
-            .help("Xuất audio gốc, audio lồng tiếng và phụ đề SRT")
+            .help(L("Xuất audio gốc, audio lồng tiếng và phụ đề SRT"))
             .popover(isPresented: $open.value, arrowEdge: .bottom) {
                 ExportPopover(entry: entry) { kind, sync in
                     open.value = false
@@ -893,7 +893,7 @@ struct ExportPopover: View {
         VStack(alignment: .leading, spacing: 2) {
             if canSync {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("KIỂU XUẤT BẢN DỊCH")
+                    Text(L("KIỂU XUẤT BẢN DỊCH"))
                         .font(uiFont(10, .bold))
                         .tracking(0.9)
                         .foregroundColor(Palette.ink3)
@@ -905,8 +905,8 @@ struct ExportPopover: View {
                     .background(Palette.neutralFill)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Text(sync
-                        ? "Mỗi câu lồng tiếng đặt vào đúng mốc thời gian của câu gốc (đệm im lặng); SRT bản dịch dùng cùng mốc — khớp video / SRT gốc."
-                        : "Giữ file realtime: các câu nối tiếp nhau như lúc phát; SRT bản dịch khớp thời lượng giọng đọc.")
+                        ? L("Mỗi câu lồng tiếng đặt vào đúng mốc thời gian của câu gốc (đệm im lặng); SRT bản dịch dùng cùng mốc — khớp video / SRT gốc.")
+                        : L("Giữ file realtime: các câu nối tiếp nhau như lúc phát; SRT bản dịch khớp thời lượng giọng đọc."))
                         .font(uiFont(11))
                         .lineSpacing(2)
                         .foregroundColor(Palette.ink3)
@@ -918,7 +918,7 @@ struct ExportPopover: View {
                 Rectangle().fill(Palette.divider).frame(height: 1).padding(.horizontal, 6).padding(.bottom, 4)
             }
 
-            Text("XUẤT AUDIO")
+            Text(L("XUẤT AUDIO"))
                 .font(uiFont(10, .bold))
                 .tracking(0.9)
                 .foregroundColor(Palette.ink3)
@@ -927,20 +927,20 @@ struct ExportPopover: View {
                 .padding(.bottom, 3)
             PopoverRow(
                 icon: "waveform",
-                title: "Audio gốc",
+                title: L("Audio gốc"),
                 subtitle: sourceAudioSubtitle,
                 selected: false,
                 enabled: sourceAudioOK
             ) { onPick(.sourceAudio, false) }
             PopoverRow(
                 icon: "speaker.wave.2.fill",
-                title: "Audio lồng tiếng",
+                title: L("Audio lồng tiếng"),
                 subtitle: audioSubtitle(ttsAudioOK: ttsAudioOK, sync: sync),
                 selected: false,
                 enabled: ttsAudioOK && (!sync || syncReady)
             ) { onPick(.translatedAudio, sync) }
 
-            Text("PHỤ ĐỀ SRT")
+            Text(L("PHỤ ĐỀ SRT"))
                 .font(uiFont(10, .bold))
                 .tracking(0.9)
                 .foregroundColor(Palette.ink3)
@@ -949,14 +949,14 @@ struct ExportPopover: View {
                 .padding(.bottom, 3)
             PopoverRow(
                 icon: "captions.bubble",
-                title: "SRT audio gốc",
-                subtitle: sourceCues.isEmpty ? "Không có mốc thời gian cho mục này" : "\(sourceCues.count) câu · bản phiên âm theo audio gốc",
+                title: L("SRT audio gốc"),
+                subtitle: sourceCues.isEmpty ? L("Không có mốc thời gian cho mục này") : L("{0} câu · bản phiên âm theo audio gốc", sourceCues.count),
                 selected: false,
                 enabled: !sourceCues.isEmpty
             ) { onPick(.sourceSrt, false) }
             PopoverRow(
                 icon: "captions.bubble.fill",
-                title: "SRT audio lồng tiếng",
+                title: L("SRT audio lồng tiếng"),
                 subtitle: srtSubtitle(ttsCues: ttsCues, sync: sync),
                 selected: false,
                 enabled: !ttsCues.isEmpty && (!sync || syncReady)
@@ -985,31 +985,31 @@ struct ExportPopover: View {
 
     private var sourceAudioSubtitle: String {
         if let session = entry.session {
-            if session.active { return "Phiên đang nghe — dừng phiên để hoàn tất bản ghi gốc" }
-            if entry.sourceAudioPath == nil { return "Không có bản ghi gốc cho phiên này" }
-            return "Bản ghi 16 kHz của phiên nghe (WAV)"
+            if session.active { return L("Phiên đang nghe — dừng phiên để hoàn tất bản ghi gốc") }
+            if entry.sourceAudioPath == nil { return L("Không có bản ghi gốc cho phiên này") }
+            return L("Bản ghi 16 kHz của phiên nghe (WAV)")
         }
-        if entry.sourceAudioPath == nil { return "Không có audio gốc cho lượt này" }
-        return "Tệp gốc bạn đã chọn (giữ nguyên định dạng)"
+        if entry.sourceAudioPath == nil { return L("Không có audio gốc cho lượt này") }
+        return L("Tệp gốc bạn đã chọn (giữ nguyên định dạng)")
     }
 
     private func audioSubtitle(ttsAudioOK: Bool, sync: Bool) -> String {
-        guard ttsAudioOK else { return "Chưa có audio lồng tiếng" }
+        guard ttsAudioOK else { return L("Chưa có audio lồng tiếng") }
         if let job = entry.job {
-            return "Giọng đọc bản dịch (WAV 24 kHz · \(formatDuration(Double(job.tts.duration_ms))))"
+            return L("Giọng đọc bản dịch (WAV 24 kHz · {0})", formatDuration(Double(job.tts.duration_ms)))
         }
         if sync {
-            return "Các câu đặt đúng mốc thời gian gốc — khớp video / SRT gốc"
+            return L("Các câu đặt đúng mốc thời gian gốc — khớp video / SRT gốc")
         }
-        return "Một tệp WAV cho cả phiên · \(formatDuration(entry.ttsAudioMs)) · câu nối tiếp"
+        return L("Một tệp WAV cho cả phiên · {0} · câu nối tiếp", formatDuration(entry.ttsAudioMs))
     }
 
     private func srtSubtitle(ttsCues: [Cue], sync: Bool) -> String {
-        if ttsCues.isEmpty { return "Chưa có phụ đề bản dịch" }
+        if ttsCues.isEmpty { return L("Chưa có phụ đề bản dịch") }
         if sync {
-            return "\(ttsCues.count) câu · mốc thời gian gốc, khớp audio sync"
+            return L("{0} câu · mốc thời gian gốc, khớp audio sync", ttsCues.count)
         }
-        return "\(ttsCues.count) câu · bản dịch, khớp với giọng đọc realtime"
+        return L("{0} câu · bản dịch, khớp với giọng đọc realtime", ttsCues.count)
     }
 }
 
@@ -1031,17 +1031,17 @@ struct AudioPaneView: View {
         let sayVoice = model.sayVoiceFor(tgt)
         let ttsReady = backend == "VietTiny" ? model.ttsInstalled : (sayVoice != nil)
         let subtitle: String = {
-            if backend == "VietTiny" { return "VietTiny-TTS · \(tgt?.native ?? "—")" }
-            return "Giọng hệ thống\(sayVoice.map { " · \($0)" } ?? "") · \(tgt?.native ?? "—")"
+            if backend == "VietTiny" { return "VietTiny-TTS · \(tgt.map { model.langName($0.code) } ?? "—")" }
+            return L("Giọng hệ thống{0} · {1}", sayVoice.map { " · \($0)" } ?? "", tgt.map { model.langName($0.code) } ?? "—")
         }()
 
         VStack(alignment: .leading, spacing: 0) {
-            StageHeaderView(icon: "speaker.wave.2.fill", title: "Đọc thành tiếng", subtitle: subtitle)
+            StageHeaderView(icon: "speaker.wave.2.fill", title: L("Đọc thành tiếng"), subtitle: subtitle)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if draftOnly {
-                        Text("Đang nghe…").placeholderStyle()
+                        Text(L("Đang nghe…")).placeholderStyle()
                     } else if let session {
                         if session.jobs.isEmpty {
                             Text(sessionEmptyText).placeholderStyle()
@@ -1054,7 +1054,7 @@ struct AudioPaneView: View {
                                 if pending > 0 {
                                     HStack(spacing: 8) {
                                         ProgressView().controlSize(.small).scaleEffect(0.75)
-                                        Text(session.ttsAudioMs > 0 ? "Đang đọc tiếp \(pending) câu còn lại…" : "Đang tạo giọng đọc…")
+                                        Text(session.ttsAudioMs > 0 ? L("Đang đọc tiếp {0} câu còn lại…", pending) : L("Đang tạo giọng đọc…"))
                                             .font(uiFont(12.5))
                                             .foregroundColor(Palette.ink3)
                                     }
@@ -1062,12 +1062,12 @@ struct AudioPaneView: View {
                                     .padding(.vertical, 8)
                                 }
                                 if session.ttsAudioMs <= 0 && pending == 0 {
-                                    Text(session.jobs.contains(where: { $0.tts.status == .error }) ? "Không tạo được giọng đọc" : "Chưa có giọng đọc")
+                                    Text(session.jobs.contains(where: { $0.tts.status == .error }) ? L("Không tạo được giọng đọc") : L("Chưa có giọng đọc"))
                                         .font(uiFont(13.5))
                                         .foregroundColor(Palette.ink3)
                                 }
                                 ForEach(session.jobs.filter { $0.tts.status == .error }) { j in
-                                    ErrorBoxView(message: j.tts.error ?? "Lỗi đọc thành tiếng", soft: true)
+                                    ErrorBoxView(message: L(j.tts.error ?? "Lỗi đọc thành tiếng"), soft: true)
                                 }
                             }
                         }
@@ -1075,12 +1075,12 @@ struct AudioPaneView: View {
                         TtsPlayerView(job: job)
                     } else {
                         StepContentView(
-                            step: StepView(status: job?.tts.status ?? .skipped, text: "", error: job?.tts.error),
-                            empty: "Chưa có giọng đọc"
+                            step: StepView(status: job?.tts.status ?? .skipped, text: "", error: job?.tts.error.map { L($0) }),
+                            empty: L("Chưa có giọng đọc")
                         )
                     }
                     if let job, job.tts.status == .done, let err = job.tts.error {
-                        ErrorBoxView(message: err, soft: true)
+                        ErrorBoxView(message: L(err), soft: true)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1096,13 +1096,13 @@ struct AudioPaneView: View {
                 if backend == "VietTiny" {
                     VoiceMenuView()
                 } else {
-                    Text(sayVoice != nil ? "Giọng macOS: \(sayVoice!)" : "Chưa có giọng macOS cho \(tgt?.native ?? "ngôn ngữ này")")
+                    Text(sayVoice != nil ? L("Giọng macOS: {0}", sayVoice!) : L("Chưa có giọng macOS cho {0}", tgt.map { model.langName($0.code) } ?? L("ngôn ngữ này")))
                         .font(uiFont(12))
                         .foregroundColor(Palette.ink2)
                         .padding(.vertical, 2)
                 }
                 SpeedControlView()
-                TextEntryView(placeholder: "Gõ văn bản đích để đọc…", text: $targetBox.value) {
+                TextEntryView(placeholder: L("Gõ văn bản đích để đọc…"), text: $targetBox.value) {
                     let text = targetBox.value
                     targetBox.value = ""
                     model.submitTarget(text)
@@ -1114,8 +1114,8 @@ struct AudioPaneView: View {
             if !ttsReady {
                 StageNoteView(
                     text: backend == "VietTiny"
-                        ? "Chưa có VietTiny-TTS — mở Models để tải."
-                        : "macOS chưa cài giọng đọc cho ngôn ngữ này — bản dịch sẽ chỉ hiện chữ.",
+                        ? L("Chưa có VietTiny-TTS — mở Models để tải.")
+                        : L("macOS chưa cài giọng đọc cho ngôn ngữ này — bản dịch sẽ chỉ hiện chữ."),
                     warn: true
                 )
             }
@@ -1124,7 +1124,7 @@ struct AudioPaneView: View {
     }
 
     private var sessionEmptyText: String {
-        "Phiên nghe này chưa có câu nào."
+        L("Phiên nghe này chưa có câu nào.")
     }
 }
 
@@ -1161,7 +1161,7 @@ struct SessionAudioPlayerView: View {
                         .shadow(color: Palette.green.opacity(0.35), radius: 6, x: 0, y: 4)
                 }
                 .buttonStyle(PressableStyle())
-                .help(playing ? "Dừng" : "Nghe toàn bộ phiên (từ đầu)")
+                .help(playing ? L("Dừng") : L("Nghe toàn bộ phiên (từ đầu)"))
 
                 VStack(alignment: .leading, spacing: 7) {
                     GeometryReader { geo in
@@ -1200,12 +1200,12 @@ struct SessionAudioPlayerView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Lưu WAV của cả phiên (realtime)")
+                .help(L("Lưu WAV của cả phiên (realtime)"))
             }
             if playing, player.queuedCount > 0 {
                 HStack(spacing: 5) {
                     Image(systemName: "list.bullet").font(.system(size: 10, weight: .semibold))
-                    Text("Hàng đợi: còn \(player.queuedCount) câu sẽ đọc tiếp")
+                    Text(L("Hàng đợi: còn {0} câu sẽ đọc tiếp", player.queuedCount))
                         .font(uiFont(11.5))
                 }
                 .foregroundColor(Palette.ink3)

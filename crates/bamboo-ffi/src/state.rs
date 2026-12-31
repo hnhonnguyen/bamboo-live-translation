@@ -57,6 +57,8 @@ pub struct Settings {
     pub tts_speed: f32,
     /// UI theme: "light", "dark", or "glass" (transparent Liquid Glass window).
     pub theme: String,
+    /// UI language: "vi" (default) or "en".
+    pub ui_language: String,
 }
 
 impl Default for Settings {
@@ -73,6 +75,7 @@ impl Default for Settings {
             max_new_tokens: 2048,
             tts_speed: 1.0,
             theme: "light".into(),
+            ui_language: "vi".into(),
         }
     }
 }
@@ -495,6 +498,9 @@ pub fn sane_settings(mut s: Settings) -> Settings {
     if !matches!(s.theme.as_str(), "light" | "dark" | "glass") {
         s.theme = "light".into();
     }
+    if !matches!(s.ui_language.as_str(), "vi" | "en") {
+        s.ui_language = "vi".into();
+    }
     s
 }
 
@@ -530,6 +536,13 @@ mod tests {
         assert!((s.tts_speed - 1.25).abs() < 1e-6);
         let s = sane_settings(Settings { tts_speed: 1.38, ..Default::default() });
         assert!((s.tts_speed - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ui_language_defaults_to_vi_and_rejects_unknown() {
+        assert_eq!(sane_settings(Settings::default()).ui_language, "vi");
+        assert_eq!(sane_settings(Settings { ui_language: "en".into(), ..Default::default() }).ui_language, "en");
+        assert_eq!(sane_settings(Settings { ui_language: "fr".into(), ..Default::default() }).ui_language, "vi");
     }
 
     #[test]

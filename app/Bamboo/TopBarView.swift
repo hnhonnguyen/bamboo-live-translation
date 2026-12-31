@@ -50,9 +50,9 @@ struct TopBarView: View {
     private var langSwitch: some View {
         HStack(spacing: 6) {
             LangPicker(
-                caption: "NGUỒN",
+                caption: L("NGUỒN"),
                 current: model.lang(model.settings.source_lang),
-                suffix: { $0.asr_pack == nil ? " (chỉ văn bản)" : "" },
+                suffix: { $0.asr_pack == nil ? L(" (chỉ văn bản)") : "" },
                 allowAuto: true,
                 disabled: model.liveActive || model.liveStarting,
                 onPick: { model.setSourceLang($0) }
@@ -69,12 +69,12 @@ struct TopBarView: View {
             .buttonStyle(PressableStyle())
             .disabled(model.liveActive || model.liveStarting || model.settings.source_lang == "auto")
             .opacity(model.liveActive || model.liveStarting || model.settings.source_lang == "auto" ? 0.45 : 1)
-            .help(model.settings.source_lang == "auto" ? "Không đảo chiều khi NGUỒN đang Tự động" : "Đảo chiều dịch")
+            .help(model.settings.source_lang == "auto" ? L("Không đảo chiều khi NGUỒN đang Tự động") : L("Đảo chiều dịch"))
 
             LangPicker(
-                caption: "ĐÍCH",
+                caption: L("ĐÍCH"),
                 current: model.lang(model.settings.target_lang),
-                suffix: { $0.tts == "System" ? " (giọng hệ thống)" : "" },
+                suffix: { $0.tts == "System" ? L(" (giọng hệ thống)") : "" },
                 allowAuto: false,
                 disabled: model.liveActive || model.liveStarting,
                 onPick: { model.setTargetLang($0) }
@@ -84,7 +84,7 @@ struct TopBarView: View {
         .padding(.vertical, 4)
         .liquidGlassCapsule(interactive: false)
         .opacity(model.liveActive ? 0.78 : 1)
-        .help(model.liveActive ? "Dừng mic trước khi đổi ngôn ngữ" : "")
+        .help(model.liveActive ? L("Dừng mic trước khi đổi ngôn ngữ") : "")
     }
 
     private var actions: some View {
@@ -96,7 +96,7 @@ struct TopBarView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "clock")
                             .font(.system(size: 12.5, weight: .medium))
-                        Text("Lịch sử").font(uiFont(13, .semibold))
+                        Text(L("Lịch sử")).font(uiFont(13, .semibold))
                         Text("\(model.historyEntries.count)")
                             .font(uiFont(11, .semibold))
                             .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink3)
@@ -111,7 +111,7 @@ struct TopBarView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(PressableStyle())
-                .help("Hiện / ẩn lịch sử (⌘⇧H)")
+                .help(L("Hiện / ẩn lịch sử (⌘⇧H)"))
 
                 Button {
                     model.toggleDrawer(.models)
@@ -120,7 +120,7 @@ struct TopBarView: View {
                         Circle()
                             .fill(model.coreReady ? Palette.green : Palette.amber)
                             .frame(width: 7, height: 7)
-                        Text(model.coreReady ? "Sẵn sàng" : "Thiếu model")
+                        Text(model.coreReady ? L("Sẵn sàng") : L("Thiếu model"))
                             .font(uiFont(12.5, .semibold))
                             .foregroundColor(model.coreReady ? Palette.green : Palette.amber)
                             .lineLimit(1)
@@ -130,7 +130,7 @@ struct TopBarView: View {
                     .liquidGlassCapsule(tint: model.coreReady ? Palette.green.opacity(0.16) : Palette.amber.opacity(0.20), interactive: true)
                 }
                 .buttonStyle(PressableStyle())
-                .help("Quản lý model")
+                .help(L("Quản lý model"))
 
                 Button {
                     model.toggleDrawer(.models)
@@ -157,7 +157,7 @@ struct TopBarView: View {
                         .liquidGlassRounded(radius: 17, interactive: true)
                 }
                 .buttonStyle(PressableStyle())
-                .help("Cài đặt (⌘,)")
+                .help(L("Cài đặt (⌘,)"))
             }
         }
         .frame(minWidth: 170, alignment: .trailing)
@@ -185,7 +185,7 @@ struct LangPicker: View {
                     .tracking(1.1)
                     .foregroundColor(Palette.ink3)
                 HStack(spacing: 6) {
-                    Text(current?.native ?? "—")
+                    Text(current.map { model.langName($0.code) } ?? "—")
                         .font(uiFont(14.5, .semibold))
                         .foregroundColor(Palette.ink)
                         .lineLimit(1)
@@ -230,10 +230,10 @@ struct LangListPopover: View {
                                 .foregroundColor(Palette.greenDeep)
                                 .frame(width: 22)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("Tự động")
+                                Text(L("Tự động"))
                                     .font(uiFont(13.5, .semibold))
                                     .foregroundColor(Palette.ink)
-                                Text("Nhận diện ngôn ngữ theo từng câu — trộn nhiều thứ tiếng")
+                                Text(L("Nhận diện ngôn ngữ theo từng câu — trộn nhiều thứ tiếng"))
                                     .font(uiFont(11))
                                     .foregroundColor(Palette.ink3)
                             }
@@ -262,10 +262,10 @@ struct LangListPopover: View {
                     } label: {
                         HStack(spacing: 8) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(l.native)
+                                Text(model.langName(l.code))
                                     .font(uiFont(13.5, .semibold))
                                     .foregroundColor(Palette.ink)
-                                Text("\(l.en)\(suffix(l))")
+                                Text("\(L10n.isEnglish ? (l.native != l.en ? l.native : l.en) : l.en)\(suffix(l))")
                                     .font(uiFont(11))
                                     .foregroundColor(Palette.ink3)
                             }

@@ -11,7 +11,7 @@ struct ModelsDrawerView: View {
         DrawerContainer(
             width: 540,
             title: "Models",
-            subtitle: "Lưu cục bộ tại \(model.status?.root ?? "")",
+            subtitle: L("Lưu cục bộ tại {0}", model.status?.root ?? ""),
             onClose: { model.drawer = nil },
             trailing: {
                 Button {
@@ -24,7 +24,7 @@ struct ModelsDrawerView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Kiểm tra lại")
+                .help(L("Kiểm tra lại"))
             }
         ) {
             VStack(alignment: .leading, spacing: 22) {
@@ -41,30 +41,30 @@ struct ModelsDrawerView: View {
     private var essentialsBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             if model.bulk.active {
-                Text("Đang tải gói thiết yếu… \(model.bulk.done)/\(model.bulk.total)\(model.bulk.failed > 0 ? " · \(model.bulk.failed) lỗi" : "")")
+                Text(L("Đang tải gói thiết yếu… {0}/{1}{2}", model.bulk.done, model.bulk.total, model.bulk.failed > 0 ? L(" · {0} lỗi", model.bulk.failed) : ""))
                     .font(uiFont(14, .semibold))
                     .foregroundColor(Palette.ink)
                 ProgressBarView(progress: model.bulk.total > 0 ? Double(model.bulk.done) / Double(model.bulk.total) : 0, height: 6)
-                Text("Tệp hiện tại: \(model.bulk.currentId ?? "…")")
+                Text(L("Tệp hiện tại: {0}", model.bulk.currentId ?? "…"))
                     .font(uiFont(12))
                     .foregroundColor(Palette.ink2)
                     .lineLimit(1)
-                MiniButton(title: "Dừng sau tệp này", action: { model.cancelBulk() })
+                MiniButton(title: L("Dừng sau tệp này"), action: { model.cancelBulk() })
                     .padding(.top, 2)
             } else if model.missingEssential.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
-                    Text("Gói thiết yếu đã sẵn sàng").font(uiFont(14, .semibold))
+                    Text(L("Gói thiết yếu đã sẵn sàng")).font(uiFont(14, .semibold))
                 }
                 .foregroundColor(Palette.greenDeep)
-                Text("Hy-MT2 1.8B Q4 · TinyASR (vi, en) · VietTiny-TTS 24 giọng")
+                Text(L("Hy-MT2 1.8B Q4 · TinyASR (vi, en) · VietTiny-TTS 24 giọng"))
                     .font(uiFont(12))
                     .foregroundColor(Palette.ink2)
             } else {
-                Text("\(model.missingEssential.count) tệp còn thiếu cho trải nghiệm đầy đủ")
+                Text(L("{0} tệp còn thiếu cho trải nghiệm đầy đủ", model.missingEssential.count))
                     .font(uiFont(14, .semibold))
                     .foregroundColor(Palette.ink)
-                Text("Hy-MT2 1.8B Q4 (~1.08 GB) · TinyASR vi + en (~70 MB) · VietTiny-TTS + 24 giọng")
+                Text(L("Hy-MT2 1.8B Q4 (~1.08 GB) · TinyASR vi + en (~70 MB) · VietTiny-TTS + 24 giọng"))
                     .font(uiFont(12))
                     .lineSpacing(2)
                     .foregroundColor(Palette.ink2)
@@ -73,7 +73,7 @@ struct ModelsDrawerView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "arrow.down.circle").font(.system(size: 13, weight: .semibold))
-                        Text("Tải gói thiết yếu").font(uiFont(13.5, .semibold))
+                        Text(L("Tải gói thiết yếu")).font(uiFont(13.5, .semibold))
                     }
                     .foregroundColor(.white)
                     .padding(.horizontal, 16)
@@ -97,7 +97,7 @@ struct ModelsDrawerView: View {
 
     private var mtSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DrawerSectionTitle(title: "Dịch", detail: "Hy-MT2 · llama.cpp Metal")
+            DrawerSectionTitle(title: L("Dịch"), detail: "Hy-MT2 · llama.cpp Metal")
             ForEach(model.status?.mt ?? []) { file in
                 ModelFileRow(
                     file: file,
@@ -108,7 +108,7 @@ struct ModelsDrawerView: View {
                     onCancel: { model.cancelDownload(file.id) }
                 )
             }
-            Text("Bạn có thể thả thêm tệp .gguf của Hy-MT2 vào thư mục mt/; app sẽ dùng nếu là model mặc định hoặc được chọn.")
+            Text(L("Bạn có thể thả thêm tệp .gguf của Hy-MT2 vào thư mục mt/; app sẽ dùng nếu là model mặc định hoặc được chọn."))
                 .font(uiFont(11.5))
                 .lineSpacing(2.5)
                 .foregroundColor(Palette.ink3)
@@ -138,7 +138,7 @@ struct ModelsDrawerView: View {
 
     private var asrSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DrawerSectionTitle(title: "Nhận dạng giọng nói", detail: "TinyASR · Telegram · Apache 2.0")
+            DrawerSectionTitle(title: L("Nhận dạng giọng nói"), detail: "TinyASR · Telegram · Apache 2.0")
             ForEach(model.status?.asr_common ?? []) { file in
                 ModelFileRow(
                     file: file,
@@ -157,7 +157,7 @@ struct ModelsDrawerView: View {
             Button {
                 showAllPacks.value.toggle()
             } label: {
-                Text(showAllPacks.value ? "Thu gọn danh sách gói" : "Hiện tất cả \(model.packs.count) gói ngôn ngữ")
+                Text(showAllPacks.value ? L("Thu gọn danh sách gói") : L("Hiện tất cả {0} gói ngôn ngữ", model.packs.count))
                     .font(uiFont(12.5, .semibold))
                     .foregroundColor(Palette.ink3)
                     .padding(.horizontal, 8)
@@ -175,33 +175,33 @@ struct ModelsDrawerView: View {
     }
 
     private func packLabel(_ pack: AsrPack) -> String {
-        pack.langs.map { model.lang($0)?.native ?? $0 }.joined(separator: ", ")
+        pack.langs.map { model.langName($0) }.joined(separator: ", ")
     }
 
     // MARK: - TTS
 
     private var ttsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DrawerSectionTitle(title: "Giọng đọc", detail: "VietTiny-TTS · ONNX · Apache 2.0")
+            DrawerSectionTitle(title: L("Giọng đọc"), detail: "VietTiny-TTS · ONNX · Apache 2.0")
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text("VietTiny-TTS · 24 giọng (vi + en)")
+                        Text(L("VietTiny-TTS · 24 giọng (vi + en)"))
                             .font(uiFont(13.5, .semibold))
                             .foregroundColor(Palette.ink)
                         if model.missingTts.isEmpty && model.ttsInstalled {
-                            BadgeOn(text: "Đã cài")
+                            BadgeOn(text: L("Đã cài"))
                         }
                     }
                     if model.missingTts.isEmpty && model.ttsInstalled {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold))
-                            Text("Đủ \(ttsTotal) tệp model + giọng")
+                            Text(L("Đủ {0} tệp model + giọng", ttsTotal))
                         }
                         .font(uiFont(12))
                         .foregroundColor(Palette.green)
                     } else {
-                        Text("Còn thiếu \(model.missingTts.count)/\(ttsTotal) tệp (~15 MB)")
+                        Text(L("Còn thiếu {0}/{1} tệp (~15 MB)", model.missingTts.count, ttsTotal))
                             .font(uiFont(12))
                             .foregroundColor(Palette.ink3)
                     }
@@ -210,7 +210,7 @@ struct ModelsDrawerView: View {
                 if model.missingTts.isEmpty && model.ttsInstalled {
                     OkBadge()
                 } else {
-                    MiniButton(title: "Tải", systemImage: "arrow.down", kind: .primary) {
+                    MiniButton(title: L("Tải"), systemImage: "arrow.down", kind: .primary) {
                         model.downloadMany(model.missingTts)
                     }
                 }
@@ -219,7 +219,7 @@ struct ModelsDrawerView: View {
             .padding(.vertical, 10)
             .glassInset(radius: 15, tint: Palette.insetFillStrong, border: Palette.insetBorder)
 
-            Text("Ngôn ngữ đích khác tiếng Việt / tiếng Anh sẽ đọc bằng giọng hệ thống macOS (say) nếu máy đã cài giọng đó; nếu chưa có, bản dịch vẫn hiển thị đầy đủ.")
+            Text(L("Ngôn ngữ đích khác tiếng Việt / tiếng Anh sẽ đọc bằng giọng hệ thống macOS (say) nếu máy đã cài giọng đó; nếu chưa có, bản dịch vẫn hiển thị đầy đủ."))
                 .font(uiFont(11.5))
                 .lineSpacing(2.5)
                 .foregroundColor(Palette.ink3)
@@ -266,10 +266,10 @@ struct ModelFileRow: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(file.label)
+                    Text(L(file.label))
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
-                    if active { BadgeOn(text: "Đang dùng") }
+                    if active { BadgeOn(text: L("Đang dùng")) }
                 }
                 statusLine(busy: busy)
                 if busy {
@@ -282,15 +282,15 @@ struct ModelFileRow: View {
                 if file.installed {
                     if let onUse {
                         if !active {
-                            MiniButton(title: "Dùng", action: onUse)
+                            MiniButton(title: L("Dùng"), action: onUse)
                         }
                     } else {
                         OkBadge()
                     }
                 } else if busy {
-                    MiniButton(title: "Huỷ", action: onCancel)
+                    MiniButton(title: L("Huỷ"), action: onCancel)
                 } else {
-                    MiniButton(title: "Tải", systemImage: "arrow.down", kind: .primary, action: onDownload)
+                    MiniButton(title: L("Tải"), systemImage: "arrow.down", kind: .primary, action: onDownload)
                 }
             }
         }
@@ -308,7 +308,7 @@ struct ModelFileRow: View {
         if file.installed && !busy {
             HStack(spacing: 4) {
                 Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold))
-                Text("Đã cài · \(formatMB(file.size_mb))")
+                Text(L("Đã cài · {0}", formatMB(file.size_mb)))
             }
             .font(uiFont(12))
             .foregroundColor(Palette.green)
@@ -318,7 +318,7 @@ struct ModelFileRow: View {
                 .monospacedDigit()
                 .foregroundColor(Palette.ink3)
         } else if dl?.state == "error" {
-            Text(dl?.error ?? "Tải lỗi")
+            Text(L(dl?.error ?? "Tải lỗi"))
                 .font(uiFont(12))
                 .foregroundColor(Palette.red)
                 .lineLimit(2)
@@ -367,7 +367,7 @@ struct PackRowView: View {
                 if installed && !busy {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
-                        Text("Đã cài")
+                        Text(L("Đã cài"))
                     }
                     .font(uiFont(11.5))
                     .foregroundColor(Palette.green)
@@ -377,7 +377,7 @@ struct PackRowView: View {
                         .monospacedDigit()
                         .foregroundColor(Palette.ink3)
                 } else if dl?.state == "error" {
-                    Text(dl?.error ?? "Tải lỗi").font(uiFont(11.5)).foregroundColor(Palette.red).lineLimit(1)
+                    Text(L(dl?.error ?? "Tải lỗi")).font(uiFont(11.5)).foregroundColor(Palette.red).lineLimit(1)
                 } else {
                     Text("~\(pack.size_mb) MB").font(uiFont(11.5)).foregroundColor(Palette.ink3)
                 }
@@ -389,9 +389,9 @@ struct PackRowView: View {
             if installed && !busy {
                 OkBadge()
             } else if busy {
-                MiniButton(title: "Huỷ", action: { model.cancelDownload(id) })
+                MiniButton(title: L("Huỷ"), action: { model.cancelDownload(id) })
             } else {
-                MiniButton(title: "Tải", systemImage: "arrow.down", kind: .primary, action: { model.startDownload(id) })
+                MiniButton(title: L("Tải"), systemImage: "arrow.down", kind: .primary, action: { model.startDownload(id) })
             }
         }
         .padding(.horizontal, 12)

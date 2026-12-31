@@ -193,7 +193,38 @@ final class AppModel: ObservableObject {
 
     /// Compact label for history rows: localized "auto", otherwise the raw code.
     func langCodeLabel(_ code: String) -> String {
-        code == "auto" ? "Tự động" : code
+        code == "auto" ? L("Tự động") : code
+    }
+
+    /// Display name of a language in the current UI language.
+    func langName(_ code: String) -> String {
+        if code == "auto" { return L("Tự động") }
+        guard let l = lang(code) else { return code }
+        return L10n.isEnglish ? l.en : l.native
+    }
+
+    func voiceGenderLabel(_ g: String) -> String {
+        guard L10n.isEnglish else { return g }
+        return g == "Nữ" ? "Female" : "Male"
+    }
+
+    func voiceRegionLabel(_ r: String) -> String {
+        guard L10n.isEnglish else { return r }
+        switch r {
+        case "Bắc": return "Northern"
+        case "Trung": return "Central"
+        case "Nam": return "Southern"
+        default: return r
+        }
+    }
+
+    /// "Hải Đăng · Nam · Bắc" style caption for a VietTiny voice.
+    func voiceCaption(_ v: VietVoice) -> String {
+        "\(v.name) · \(voiceGenderLabel(v.gender)) · \(voiceRegionLabel(v.region))"
+    }
+
+    func voiceMeta(_ v: VietVoice) -> String {
+        "\(voiceGenderLabel(v.gender)) · \(voiceRegionLabel(v.region))"
     }
 
     func voice(_ id: String) -> VietVoice? {
@@ -226,25 +257,25 @@ final class AppModel: ObservableObject {
         if liveActive { return nil }
         if settings.source_lang == "auto" {
             if !commonInstalled("asr-vad") {
-                return "Chưa tải Silero VAD (mở Models để tải)"
+                return L("Chưa tải Silero VAD (mở Models để tải)")
             }
             if !commonInstalled("asr-lid") {
-                return "Chưa tải TinyLID (nhận diện ngôn ngữ nói) (mở Models để tải)"
+                return L("Chưa tải TinyLID (nhận diện ngôn ngữ nói) (mở Models để tải)")
             }
             if !autoSourceAvailable {
-                return "Chưa tải gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch (mở Models để tải)"
+                return L("Chưa tải gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch (mở Models để tải)")
             }
             return nil
         }
-        guard let src = lang(settings.source_lang) else { return "Chọn ngôn ngữ nguồn" }
+        guard let src = lang(settings.source_lang) else { return L("Chọn ngôn ngữ nguồn") }
         guard let pack = src.asr_pack else {
-            return "TinyASR chưa có gói cho \(src.native) — hãy nhập văn bản hoặc chọn ngôn ngữ khác"
+            return L("TinyASR chưa có gói cho {0} — hãy nhập văn bản hoặc chọn ngôn ngữ khác", langName(src.code))
         }
         if !packInstalled(pack) {
-            return "Chưa tải gói nhận dạng \(pack) cho \(src.native) (mở Models để tải)"
+            return L("Chưa tải gói nhận dạng {0} cho {1} (mở Models để tải)", pack, langName(src.code))
         }
         if !commonInstalled("asr-vad") {
-            return "Chưa tải Silero VAD (mở Models để tải)"
+            return L("Chưa tải Silero VAD (mở Models để tải)")
         }
         return nil
     }
@@ -284,8 +315,8 @@ final class AppModel: ObservableObject {
     /// Short label shown in the live panel ("Micro", "Âm thanh máy", app name).
     var inputSourceCaption: String {
         switch inputSource {
-        case .mic: return "Micro"
-        case .systemAll: return "Âm thanh máy"
+        case .mic: return L("Micro")
+        case .systemAll: return L("Âm thanh máy")
         case .systemApp(let app): return app.name
         }
     }
@@ -313,6 +344,7 @@ final class AppModel: ObservableObject {
         bootstrapped = true
         do {
             let b = try core.bootstrap()
+            L10n.lang = b.settings.ui_language
             settings = b.settings
             player.setRate(Float(b.settings.tts_speed))
             status = b.status
@@ -326,7 +358,7 @@ final class AppModel: ObservableObject {
             refreshMissing()
         } catch {
             booted = true
-            toast(.error, "Không khởi động được: \(error.localizedDescription)")
+            toast(.error, L("Không khởi động được: {0}", error.localizedDescription))
         }
     }
 
@@ -382,6 +414,7 @@ final class AppModel: ObservableObject {
 
         case "settings":
             if let s = try? decoder.decode(Settings.self, from: payload) {
+                L10n.lang = s.ui_language
                 settings = s
                 player.setRate(Float(s.tts_speed))
             }
@@ -403,7 +436,7 @@ final class AppModel: ObservableObject {
                     waiter(p)
                 }
                 if p.state == "error" {
-                    toast(.error, "Tải \(p.id) lỗi: \(p.error ?? "không rõ")")
+                    toast(.error, L("Tải {0} lỗi: {1}", p.id, L(p.error ?? "không rõ")))
                 }
             }
 
@@ -425,7 +458,7 @@ final class AppModel: ObservableObject {
                     resetLevel()
                     mic.stop()
                     systemCapture.stop()
-                    toast(.error, err)
+                    toast(.error, L(err))
                     try? core.liveStop()
                 }
             } else {
@@ -439,7 +472,7 @@ final class AppModel: ObservableObject {
                 mic.stop()
                 systemCapture.stop()
                 if let err = s.error, !err.isEmpty {
-                    toast(.error, err)
+                    toast(.error, L(err))
                 }
             }
 
@@ -483,7 +516,7 @@ final class AppModel: ObservableObject {
                     url: URL(fileURLWithPath: path),
                     startMs: Double(cue.start_ms),
                     endMs: Double(cue.end_ms),
-                    label: "Câu \(max(1, base + i + 1))"
+                    label: L("Câu {0}", max(1, base + i + 1))
                 )
             }
             return
@@ -512,7 +545,7 @@ final class AppModel: ObservableObject {
             return nil
         } catch {
             switch source {
-            case .mic: return "Không mở được micro: \(error.localizedDescription)"
+            case .mic: return L("Không mở được micro: {0}", error.localizedDescription)
             default: return error.localizedDescription
             }
         }
@@ -523,7 +556,7 @@ final class AppModel: ObservableObject {
     private func scheduleSystemSilenceHint() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
             guard let self, self.liveActive, self.inputSourceKind == "system", !self.systemAudioHeard, self.systemAudioHint == nil else { return }
-            self.systemAudioHint = "Chưa nhận được âm thanh nào từ máy. Nếu video/cuộc họp đang phát mà vẫn im lặng: mở System Settings → Privacy & Security → Screen & System Audio Recording, bật quyền cho Bamboo (mục System Audio Recording Only) rồi dừng và bắt đầu lại."
+            self.systemAudioHint = L("Chưa nhận được âm thanh nào từ máy. Nếu video/cuộc họp đang phát mà vẫn im lặng: mở System Settings → Privacy & Security → Screen & System Audio Recording, bật quyền cho Bamboo (mục System Audio Recording Only) rồi dừng và bắt đầu lại.")
         }
     }
 
@@ -532,14 +565,16 @@ final class AppModel: ObservableObject {
     func update(_ mutate: (inout Settings) -> Void) {
         var next = settings
         mutate(&next)
+        L10n.lang = next.ui_language
         settings = next
         player.setRate(Float(next.tts_speed))
         do {
             let saved = try core.updateSettings(next)
+            L10n.lang = saved.ui_language
             settings = saved
             player.setRate(Float(saved.tts_speed))
         } catch {
-            toast(.error, "Không lưu được cài đặt: \(error.localizedDescription)")
+            toast(.error, L("Không lưu được cài đặt: {0}", error.localizedDescription))
         }
     }
 
@@ -590,7 +625,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 guard granted else {
                     self.liveStarting = false
-                    self.toast(.error, "Chưa được cấp quyền dùng micro. Mở System Settings → Privacy & Security → Microphone và bật cho Bamboo Live Translation.")
+                    self.toast(.error, L("Chưa được cấp quyền dùng micro. Mở System Settings → Privacy & Security → Microphone và bật cho Bamboo Live Translation."))
                     return
                 }
                 self.beginLiveSession(kind: "mic", label: self.inputSourceJobLabel)
@@ -646,7 +681,7 @@ final class AppModel: ObservableObject {
 
     func pickFile() {
         let panel = NSOpenPanel()
-        panel.title = "Chọn tệp âm thanh"
+        panel.title = L("Chọn tệp âm thanh")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -726,69 +761,69 @@ final class AppModel: ObservableObject {
         switch kind {
         case .sourceAudio:
             guard entry.canExportSourceAudio, let path = entry.sourceAudioPath else {
-                toast(.info, "Chưa có audio gốc để xuất (hoặc phiên đang nghe chưa kết thúc).")
+                toast(.info, L("Chưa có audio gốc để xuất (hoặc phiên đang nghe chưa kết thúc)."))
                 return
             }
             let srcExt = (path as NSString).pathExtension.lowercased()
             let ext = srcExt.isEmpty ? "wav" : srcExt
-            copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "goc", ext: ext), title: "Xuất audio gốc")
+            copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "goc", ext: ext), title: L("Xuất audio gốc"))
         case .translatedAudio:
             guard let path = entry.ttsAudioPath, FileManager.default.fileExists(atPath: path) else {
-                toast(.info, "Chưa có audio lồng tiếng để xuất.")
+                toast(.info, L("Chưa có audio lồng tiếng để xuất."))
                 return
             }
             if sync {
                 // Synced variant: dubbed sentences placed on the ORIGINAL timeline (matches the source video/SRT).
                 guard let session = entry.session else {
-                    toast(.info, "Chỉ phiên nghe trực tiếp mới có bản sync theo mốc thời gian gốc.")
+                    toast(.info, L("Chỉ phiên nghe trực tiếp mới có bản sync theo mốc thời gian gốc."))
                     return
                 }
                 guard let dub = buildSyncedDub(session: session) else {
-                    toast(.error, "Chưa đủ dữ liệu để tạo bản sync (cần bản dịch đã đọc xong).")
+                    toast(.error, L("Chưa đủ dữ liệu để tạo bản sync (cần bản dịch đã đọc xong)."))
                     return
                 }
                 let panel = NSSavePanel()
-                panel.title = "Xuất audio lồng tiếng (sync SRT)"
+                panel.title = L("Xuất audio lồng tiếng (sync SRT)")
                 panel.nameFieldStringValue = exportName(entry, suffix: "longtieng-sync", ext: "wav")
                 panel.allowedContentTypes = [UTType(filenameExtension: "wav") ?? .audio]
                 guard panel.runModal() == .OK, let dest = panel.url else { return }
                 do {
                     try writeWav16(dub.samples, sampleRate: dub.sampleRate, to: dest)
-                    toast(.success, "Đã lưu \(dest.lastPathComponent)")
+                    toast(.success, L("Đã lưu {0}", dest.lastPathComponent))
                 } catch {
-                    toast(.error, "Không lưu được tệp: \(error.localizedDescription)")
+                    toast(.error, L("Không lưu được tệp: {0}", error.localizedDescription))
                 }
             } else {
-                copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "longtieng", ext: "wav"), title: "Xuất audio lồng tiếng")
+                copyToChosenFile(from: path, suggestedName: exportName(entry, suffix: "longtieng", ext: "wav"), title: L("Xuất audio lồng tiếng"))
             }
         case .sourceSrt:
             let cues = entry.sourceCues
             guard !cues.isEmpty else {
-                toast(.info, "Không có mốc thời gian cho bản gốc (chỉ có với audio hoặc phiên nghe).")
+                toast(.info, L("Không có mốc thời gian cho bản gốc (chỉ có với audio hoặc phiên nghe)."))
                 return
             }
-            saveText(srtString(cues), suggestedName: exportName(entry, suffix: "goc", ext: "srt"), title: "Xuất SRT audio gốc")
+            saveText(srtString(cues), suggestedName: exportName(entry, suffix: "goc", ext: "srt"), title: L("Xuất SRT audio gốc"))
         case .translatedSrt:
             if sync {
                 guard let session = entry.session, let dub = buildSyncedDub(session: session) else {
-                    toast(.info, "Chưa đủ dữ liệu để tạo SRT sync (cần bản dịch đã đọc xong).")
+                    toast(.info, L("Chưa đủ dữ liệu để tạo SRT sync (cần bản dịch đã đọc xong)."))
                     return
                 }
-                saveText(srtString(dub.cues), suggestedName: exportName(entry, suffix: "dich-sync", ext: "srt"), title: "Xuất SRT audio lồng tiếng (sync)")
+                saveText(srtString(dub.cues), suggestedName: exportName(entry, suffix: "dich-sync", ext: "srt"), title: L("Xuất SRT audio lồng tiếng (sync)"))
             } else {
                 let cues = entry.ttsCues
                 guard !cues.isEmpty else {
-                    toast(.info, "Chưa có phụ đề bản dịch cho mục này.")
+                    toast(.info, L("Chưa có phụ đề bản dịch cho mục này."))
                     return
                 }
-                saveText(srtString(cues), suggestedName: exportName(entry, suffix: "dich", ext: "srt"), title: "Xuất SRT audio lồng tiếng")
+                saveText(srtString(cues), suggestedName: exportName(entry, suffix: "dich", ext: "srt"), title: L("Xuất SRT audio lồng tiếng"))
             }
         }
     }
 
     private func copyToChosenFile(from srcPath: String, suggestedName: String, title: String) {
         guard FileManager.default.fileExists(atPath: srcPath) else {
-            toast(.error, "Không tìm thấy tệp nguồn: \(srcPath)")
+            toast(.error, L("Không tìm thấy tệp nguồn: {0}", srcPath))
             return
         }
         let panel = NSSavePanel()
@@ -804,9 +839,9 @@ final class AppModel: ObservableObject {
                 try FileManager.default.removeItem(at: dest)
             }
             try FileManager.default.copyItem(at: URL(fileURLWithPath: srcPath), to: dest)
-            toast(.success, "Đã lưu \(dest.lastPathComponent)")
+            toast(.success, L("Đã lưu {0}", dest.lastPathComponent))
         } catch {
-            toast(.error, "Không lưu được tệp: \(error.localizedDescription)")
+            toast(.error, L("Không lưu được tệp: {0}", error.localizedDescription))
         }
     }
 
@@ -818,9 +853,9 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         do {
             try text.write(to: dest, atomically: true, encoding: .utf8)
-            toast(.success, "Đã lưu \(dest.lastPathComponent)")
+            toast(.success, L("Đã lưu {0}", dest.lastPathComponent))
         } catch {
-            toast(.error, "Không lưu được tệp: \(error.localizedDescription)")
+            toast(.error, L("Không lưu được tệp: {0}", error.localizedDescription))
         }
     }
 
@@ -829,7 +864,7 @@ final class AppModel: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
-        toast(.success, "Đã sao chép \(label.lowercased())")
+        toast(.success, L("Đã sao chép {0}", L(label).lowercased()))
     }
 
     // MARK: - Drag & drop
@@ -858,13 +893,13 @@ final class AppModel: ObservableObject {
     func processDropped(urls: [URL]) {
         guard !urls.isEmpty else { return }
         if liveActive {
-            toast(.info, "Hãy dừng mic trước khi thả tệp âm thanh")
+            toast(.info, L("Hãy dừng mic trước khi thả tệp âm thanh"))
             return
         }
         if let audio = urls.first(where: { Self.audioExtensions.contains($0.pathExtension.lowercased()) }) {
             submitFile(audio.path)
         } else {
-            toast(.error, "Chỉ hỗ trợ tệp âm thanh (wav, mp3, m4a, flac, ogg…)")
+            toast(.error, L("Chỉ hỗ trợ tệp âm thanh (wav, mp3, m4a, flac, ogg…)"))
         }
     }
 
@@ -973,9 +1008,9 @@ func formatTimeOfDay(_ ms: UInt64) -> String {
     if cal.isDateInToday(date) {
         f.dateFormat = "HH:mm"
     } else {
-        f.dateFormat = "d/M HH:mm"
+        f.dateFormat = L10n.isEnglish ? "M/d HH:mm" : "d/M HH:mm"
     }
-    f.locale = Locale(identifier: "vi_VN")
+    f.locale = Locale(identifier: L10n.isEnglish ? "en_US" : "vi_VN")
     return f.string(from: date)
 }
 
