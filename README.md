@@ -139,11 +139,3 @@ cargo build --release -p bamboo-cli
 | Symphonia | MPL-2.0 |
 
 Dự án phát hành theo giấy phép **MIT**.
-
-## Giới hạn đã biết
-
-- Filipino, Tây Tạng, Duy Ngô Nhĩ chưa có gói TinyASR → chỉ nhập văn bản; tiếng Anh nằm trong gói `en-es-it-pt`.
-- Tự động ngôn ngữ nhận diện theo từng câu (dựa trên khoảng lặng VAD); đổi ngôn ngữ giữa chừng trong cùng một câu liền hơi có thể bị nhận nhầm.
-- Âm thanh máy của Apple chỉ chọn được theo **ứng dụng**, không theo từng cửa sổ/tab.
-- Xuất **Sync SRT** chỉ áp dụng cho phiên nghe trực tiếp; lượt nhập tệp/văn bản chỉ có kiểu Realtime.
-- Bản phát hành ký ad-hoc, chưa notarize; quyền micro có thể bị hỏi lại sau mỗi lần build lại.
