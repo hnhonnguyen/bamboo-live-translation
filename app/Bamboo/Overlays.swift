@@ -48,14 +48,11 @@ struct ToastRow: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, 13)
+        .padding(.leading, 14)
         .padding(.trailing, 8)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity)
-        .background(background)
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 8)
+        .liquidGlassRounded(radius: 20, tint: iconColor.opacity(0.10), interactive: false)
     }
 
     private var iconName: String {
@@ -73,22 +70,6 @@ struct ToastRow: View {
         case .info: return Palette.amber
         }
     }
-
-    private var background: Color {
-        switch toast.kind {
-        case .error: return Color(hex: 0xFFFAF8)
-        case .success: return Color(hex: 0xFBFEFB)
-        case .info: return Color(hex: 0xFFFEFB)
-        }
-    }
-
-    private var border: Color {
-        switch toast.kind {
-        case .error: return Color(hex: 0xEFC7BE)
-        case .success: return Color(hex: 0xC3E0CA)
-        case .info: return Palette.line2
-        }
-    }
 }
 
 // MARK: - Drop overlay
@@ -100,22 +81,21 @@ struct DropOverlayView: View {
             VStack(spacing: 8) {
                 Image(systemName: "waveform.badge.plus")
                     .font(.system(size: 34, weight: .medium))
-                    .foregroundColor(.white)
+                    .foregroundColor(Palette.greenDeep)
                 Text("Thả tệp âm thanh để phiên dịch")
                     .font(displayFont(24, .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(Palette.ink)
                     .padding(.top, 6)
                 Text("wav · mp3 · m4a · flac · ogg · aiff")
                     .font(uiFont(13))
-                    .foregroundColor(.white.opacity(0.8))
+                    .foregroundColor(Palette.ink2)
             }
             .padding(.horizontal, 56)
             .padding(.vertical, 40)
-            .background(Color.white.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .liquidGlassCard(radius: 32, tint: Palette.green.opacity(0.18))
             .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.75), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                RoundedRectangle(cornerRadius: 32, style: .continuous)
+                    .strokeBorder(Palette.green.opacity(0.55), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
             )
         }
         .allowsHitTesting(false)
@@ -139,6 +119,9 @@ struct SplashView: View {
                 .foregroundColor(Palette.ink2)
                 .padding(.top, 22)
         }
+        .padding(.horizontal, 42)
+        .padding(.vertical, 34)
+        .liquidGlassCard(radius: 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

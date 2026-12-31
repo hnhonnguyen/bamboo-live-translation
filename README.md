@@ -1,11 +1,11 @@
 # Bamboo Live Translation
 
 Dịch trực tiếp on-device trên macOS: **TinyASR** (Telegram) → **Hy-MT2** (Tencent, chạy bằng llama.cpp Metal) → **VietTiny-TTS**.
-App **SwiftUI** native, lõi **Rust**, một binary duy nhất — không WebView, không cloud, không gửi dữ liệu ra ngoài.
+App **SwiftUI** native với giao diện **Apple Liquid Glass** (macOS 26; tự lùi về material trên macOS cũ), lõi **Rust**, một binary duy nhất — không WebView, không cloud, không gửi dữ liệu ra ngoài.
 
 ```
 ┌─────────────────────────── Bamboo Live Translation.app (SwiftUI) ───────────────────────────┐
-│  TopBar · 3 thẻ pipeline (STT → Dịch → Đọc) · Lịch sử · Models · Cài đặt · Toasts            │
+│  TopBar · Nghe & Dịch · Đọc thành tiếng · Lịch sử · Models · Cài đặt · Toasts (Liquid Glass)  │
 │  AVAudioEngine (mic → 16 kHz)        AVAudioPlayer (nghe lại WAV 24 kHz)                     │
 └───────────────────────────────▲───────────────────────────────┬──────────────────────────────┘
                    JSON events  │                               │  C ABI (bamboo.h)
@@ -20,6 +20,7 @@ App **SwiftUI** native, lõi **Rust**, một binary duy nhất — không WebVie
 
 ## Tính năng
 
+- **Giao diện Liquid Glass**: toàn bộ cửa sổ dùng nền mesh nhiều màu, các khung/thanh/nút là vật liệu kính trong suốt native của macOS 26 (`glassEffect`, `GlassEffectContainer`, nút tương tác), giữ nguyên bố cục và chế độ sáng; macOS 14.2–15 tự dùng material mờ.
 - **Một pipeline 3 bước, nhập được ở bất kỳ bước nào** — mỗi lượt đều có đủ 3 đầu ra (bản phiên âm / bản dịch / âm thanh) và được lưu vào Lịch sử kèm WAV:
   1. **Nghe trực tiếp từ máy** — chọn nguồn ở thẻ 1: **Micro** hoặc **Âm thanh máy** (cuộc họp Zoom/Meet/Teams, YouTube, video…). Với âm thanh máy có thể nghe **toàn bộ âm thanh hệ thống (trừ Bamboo)** hoặc **chỉ một ứng dụng đang phát** (Chrome, Edge, Zoom…). Chữ hiện realtime, câu tự chốt theo VAD + end-of-turn của TinyASR, tự động dịch và đọc thành tiếng.
   2. **Tệp âm thanh** — chọn hoặc kéo thả `wav / mp3 / m4a / aac / flac / ogg / aiff` vào cửa sổ.

@@ -28,7 +28,7 @@ struct DrawerContainer<Content: View, Trailing: View>: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            Color(hex: 0x0E2018, opacity: 0.30)
+            Color(hex: 0x0B1F16, opacity: 0.18)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { onClose() }
@@ -65,7 +65,7 @@ struct DrawerContainer<Content: View, Trailing: View>: View {
                 .padding(.top, 20)
                 .padding(.bottom, 14)
 
-                Rectangle().fill(Palette.line).frame(height: 1)
+                Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
 
                 ScrollView {
                     content
@@ -76,11 +76,9 @@ struct DrawerContainer<Content: View, Trailing: View>: View {
             }
             .frame(width: width)
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(Palette.bgElev)
-            .overlay(alignment: .leading) {
-                Rectangle().fill(Palette.line2).frame(width: 1)
-            }
-            .shadow(color: .black.opacity(0.35), radius: 30, x: -14, y: 0)
+            .liquidGlassCard(radius: 30)
+            .padding(.vertical, 12)
+            .padding(.trailing, 12)
             .offset(x: appeared.value ? 0 : width * 0.3)
             .opacity(appeared.value ? 1 : 0)
             .onAppear {
@@ -101,7 +99,7 @@ struct ProgressBarView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(hex: 0x1B2A22, opacity: 0.09))
+                Capsule().fill(Color.black.opacity(0.09))
                 if let p = progress {
                     Capsule()
                         .fill(LinearGradient(colors: [Palette.green2, Palette.bamboo], startPoint: .leading, endPoint: .trailing))
@@ -138,11 +136,9 @@ struct MiniButton: View {
             }
             .font(uiFont(12.5, .semibold))
             .foregroundColor(foreground)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(background)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(border, lineWidth: 1))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .glassInset(radius: 11, tint: background, border: border)
         }
         .buttonStyle(PressableStyle())
     }
@@ -157,17 +153,17 @@ struct MiniButton: View {
 
     private var background: Color {
         switch kind {
-        case .plain: return .white
-        case .primary: return Palette.greenSoft
-        case .danger: return Palette.redSoft
+        case .plain: return Color.white.opacity(0.26)
+        case .primary: return Palette.green.opacity(0.20)
+        case .danger: return Palette.red.opacity(0.16)
         }
     }
 
     private var border: Color {
         switch kind {
-        case .plain: return Palette.line2
-        case .primary: return Color(hex: 0xC2DFC9)
-        case .danger: return Palette.redBorder
+        case .plain: return Color.white.opacity(0.60)
+        case .primary: return Palette.green.opacity(0.35)
+        case .danger: return Palette.red.opacity(0.30)
         }
     }
 }
@@ -182,7 +178,7 @@ struct ToggleSwitchView: View {
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(isOn ? Palette.green2 : Color(hex: 0xD7D2C4))
+                    .fill(isOn ? Palette.green2 : Color.black.opacity(0.16))
                     .frame(width: 42, height: 25)
                 Circle()
                     .fill(Color.white)

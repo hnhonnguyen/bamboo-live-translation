@@ -15,9 +15,8 @@ struct StageHeaderView: View {
             Image(systemName: icon)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundColor(Palette.greenDeep)
-                .frame(width: 26, height: 26)
-                .background(Palette.greenSoft)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .frame(width: 28, height: 28)
+                .background(Palette.green.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -63,8 +62,7 @@ struct OriginTag: View {
             .foregroundColor(dim ? Palette.ink3 : Palette.amber)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(dim ? Color(hex: 0x1B2A22, opacity: 0.06) : Palette.amberSoft)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(dim ? Color.black.opacity(0.06) : Palette.amber.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -84,15 +82,10 @@ struct ErrorBoxView: View {
                 .textSelection(.enabled)
             Spacer(minLength: 0)
         }
-        .foregroundColor(soft ? Color(hex: 0x96503F) : Color(hex: 0x8F2C20))
+        .foregroundColor(soft ? Palette.red.opacity(0.85) : Palette.red)
         .padding(.horizontal, 11)
         .padding(.vertical, 10)
-        .background(soft ? Color(hex: 0xFDF3EF) : Palette.redSoft)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(soft ? Color(hex: 0xF3D9D1) : Palette.redBorder, lineWidth: 1)
-        )
+        .glassInset(radius: 13, tint: Palette.red.opacity(soft ? 0.07 : 0.11), border: Palette.red.opacity(0.20))
     }
 }
 
@@ -221,7 +214,7 @@ struct LiveDraftView: View {
                         .foregroundColor(Palette.greenDeep)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Palette.greenSoft)
+                        .background(Palette.green.opacity(0.16))
                         .clipShape(Capsule())
                 }
                 Spacer(minLength: 4)
@@ -266,11 +259,7 @@ struct LiveDraftView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(
-            LinearGradient(colors: [Color(hex: 0xFFF6F3), Color(hex: 0xFFFAF8)], startPoint: .top, endPoint: .bottom)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color(hex: 0xF4D5CD), lineWidth: 1))
+        .glassInset(radius: 16, tint: Palette.red.opacity(0.08), border: Color.white.opacity(0.6))
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
     }
@@ -338,8 +327,11 @@ struct TextEntryView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 32, height: 32)
-                    .background(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color(hex: 0xDCD8CC) : Palette.green)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .liquidGlassRounded(
+                        radius: 11,
+                        tint: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray.opacity(0.35) : Palette.green,
+                        interactive: true
+                    )
             }
             .buttonStyle(PressableStyle())
             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -348,9 +340,7 @@ struct TextEntryView: View {
         .padding(.leading, 12)
         .padding(.trailing, 5)
         .padding(.vertical, 5)
-        .background(Color(hex: 0xFBFAF5))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+        .glassInset(radius: 15, tint: Color.white.opacity(0.26), border: Color.white.opacity(0.55))
     }
 }
 
@@ -385,11 +375,9 @@ struct VoiceMenuView: View {
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundColor(Palette.ink3)
                 }
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color(hex: 0xFBFAF5))
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                .glassInset(radius: 11, tint: Color.white.opacity(0.24), border: Color.white.opacity(0.55))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -423,7 +411,7 @@ struct VoiceMenuView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(v.id == model.settings.voice ? Palette.greenSoft.opacity(0.7) : Color.clear)
+                                        .fill(v.id == model.settings.voice ? Palette.green.opacity(0.16) : Color.clear)
                                 )
                                 .contentShape(Rectangle())
                             }
@@ -469,7 +457,7 @@ struct TtsPlayerView: View {
             VStack(alignment: .leading, spacing: 7) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color(hex: 0x1B2A22, opacity: 0.10))
+                        Capsule().fill(Color.black.opacity(0.10))
                         Capsule()
                             .fill(LinearGradient(colors: [Palette.green2, Palette.bamboo], startPoint: .leading, endPoint: .trailing))
                             .frame(width: geo.size.width * CGFloat(progress))
@@ -508,9 +496,7 @@ struct TtsPlayerView: View {
             .help("Lưu tệp WAV")
         }
         .padding(12)
-        .background(LinearGradient(colors: [Color(hex: 0xF4FAF3), Color(hex: 0xEEF6EE)], startPoint: .top, endPoint: .bottom))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(hex: 0xCFE4D2), lineWidth: 1))
+        .glassInset(radius: 16, tint: Palette.green.opacity(0.08), border: Color.white.opacity(0.6))
     }
 
     private var voiceCaption: String {
@@ -579,11 +565,12 @@ struct SpeedControlView: View {
                     Text(label(v))
                         .font(uiFont(11.5, .semibold))
                         .foregroundColor(selected(v) ? Palette.greenDeep : Palette.ink2)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(selected(v) ? Palette.greenSoft : Color(hex: 0xFBFAF5))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().strokeBorder(selected(v) ? Palette.greenBorder : Palette.line, lineWidth: 1))
+                        .glassInsetCapsule(
+                            tint: selected(v) ? Palette.green.opacity(0.20) : Color.white.opacity(0.18),
+                            border: selected(v) ? Palette.green.opacity(0.35) : Color.white.opacity(0.50)
+                        )
                 }
                 .buttonStyle(PressableStyle())
             }

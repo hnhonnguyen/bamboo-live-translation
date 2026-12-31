@@ -78,8 +78,7 @@ struct ModelsDrawerView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
-                    .background(LinearGradient(colors: [Color(hex: 0x238A58), Color(hex: 0x1C7350)], startPoint: .top, endPoint: .bottom))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .liquidGlassRounded(radius: 14, tint: Palette.green, interactive: true)
                 }
                 .buttonStyle(PressableStyle())
                 .padding(.top, 4)
@@ -87,9 +86,11 @@ struct ModelsDrawerView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(essentialsBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(essentialsBorder, lineWidth: 1))
+        .glassInset(
+            radius: 18,
+            tint: model.bulk.active || model.missingEssential.isEmpty ? Palette.green.opacity(0.12) : Palette.amber.opacity(0.12),
+            border: Color.white.opacity(0.55)
+        )
     }
 
     private var essentialsBackground: LinearGradient {
@@ -227,9 +228,7 @@ struct ModelsDrawerView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+            .glassInset(radius: 15, tint: Color.white.opacity(0.22), border: Color.white.opacity(0.55))
 
             Text("Ngôn ngữ đích khác tiếng Việt / tiếng Anh sẽ đọc bằng giọng hệ thống macOS (say) nếu máy đã cài giọng đó; nếu chưa có, bản dịch vẫn hiển thị đầy đủ.")
                 .font(uiFont(11.5))
@@ -251,8 +250,7 @@ struct BadgeOn: View {
             .foregroundColor(Palette.greenDeep)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Palette.greenSoft)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(Palette.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 
@@ -262,8 +260,7 @@ struct OkBadge: View {
             .font(.system(size: 12, weight: .bold))
             .foregroundColor(Palette.green)
             .frame(width: 28, height: 28)
-            .background(Palette.greenSoft)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Palette.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -310,13 +307,10 @@ struct ModelFileRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(active ? Color(hex: 0xF7FCF7) : Palette.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(active ? Color(hex: 0xB9DCC2) : Palette.line, lineWidth: 1)
+        .glassInset(
+            radius: 15,
+            tint: active ? Palette.green.opacity(0.12) : Color.white.opacity(0.22),
+            border: active ? Palette.green.opacity(0.32) : Color.white.opacity(0.55)
         )
     }
 
@@ -413,13 +407,10 @@ struct PackRowView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(usedNow ? Color(hex: 0xF6FBF6) : Color.white.opacity(0.55))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(usedNow ? Color(hex: 0xC2DFC9) : Palette.line, lineWidth: 1)
+        .glassInset(
+            radius: 13,
+            tint: usedNow ? Palette.green.opacity(0.14) : Color.white.opacity(0.20),
+            border: usedNow ? Palette.green.opacity(0.35) : Color.white.opacity(0.50)
         )
     }
 }

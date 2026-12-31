@@ -30,7 +30,8 @@ struct TopBarView: View {
                     .foregroundColor(Palette.ink3)
             }
         }
-        .frame(minWidth: 170, alignment: .leading)
+        .padding(.leading, 64)
+        .frame(minWidth: 234, alignment: .leading)
     }
 
     private var langSwitch: some View {
@@ -47,11 +48,10 @@ struct TopBarView: View {
                 model.swapLangs()
             } label: {
                 Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundColor(Palette.green)
-                    .frame(width: 38, height: 38)
-                    .background(Palette.greenSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Palette.greenDeep)
+                    .frame(width: 34, height: 34)
+                    .background(Palette.green.opacity(0.16), in: Circle())
             }
             .buttonStyle(PressableStyle())
             .disabled(model.liveActive || model.liveStarting || model.settings.source_lang == "auto")
@@ -67,95 +67,85 @@ struct TopBarView: View {
                 onPick: { model.setTargetLang($0) }
             )
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(Color.white.opacity(0.78))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-        .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .liquidGlassCapsule(interactive: false)
         .opacity(model.liveActive ? 0.78 : 1)
         .help(model.liveActive ? "Dừng mic trước khi đổi ngôn ngữ" : "")
     }
 
     private var actions: some View {
-        HStack(spacing: 8) {
-            Button {
-                model.toggleHistory()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock")
-                        .font(.system(size: 12.5, weight: .medium))
-                    Text("Lịch sử").font(uiFont(13, .semibold))
-                    Text("\(model.historyEntries.count)")
-                        .font(uiFont(11, .semibold))
-                        .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink3)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Color(hex: 0x1B2A22, opacity: 0.06))
-                        .clipShape(Capsule())
+        LiquidGlassGroup(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    model.toggleHistory()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("Lịch sử").font(uiFont(13, .semibold))
+                        Text("\(model.historyEntries.count)")
+                            .font(uiFont(11, .semibold))
+                            .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink3)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.black.opacity(0.07), in: Capsule())
+                    }
+                    .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink2)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .liquidGlassCapsule(tint: model.showHistory ? Palette.green.opacity(0.20) : nil, interactive: true)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink2)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(model.showHistory ? Palette.greenSoft : Color.white.opacity(0.72))
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(model.showHistory ? Palette.greenBorder : Palette.line, lineWidth: 1))
-                .fixedSize(horizontal: true, vertical: false)
-            }
-            .buttonStyle(PressableStyle())
-            .help("Hiện / ẩn lịch sử (⌘⇧H)")
+                .buttonStyle(PressableStyle())
+                .help("Hiện / ẩn lịch sử (⌘⇧H)")
 
-            Button {
-                model.toggleDrawer(.models)
-            } label: {
-                HStack(spacing: 7) {
-                    Circle()
-                        .fill(model.coreReady ? Palette.green : Palette.amber)
-                        .frame(width: 7, height: 7)
-                    Text(model.coreReady ? "Sẵn sàng" : "Thiếu model")
-                        .font(uiFont(12.5, .semibold))
-                        .foregroundColor(model.coreReady ? Palette.green : Palette.amber)
-                        .lineLimit(1)
+                Button {
+                    model.toggleDrawer(.models)
+                } label: {
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(model.coreReady ? Palette.green : Palette.amber)
+                            .frame(width: 7, height: 7)
+                        Text(model.coreReady ? "Sẵn sàng" : "Thiếu model")
+                            .font(uiFont(12.5, .semibold))
+                            .foregroundColor(model.coreReady ? Palette.green : Palette.amber)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .liquidGlassCapsule(tint: model.coreReady ? Palette.green.opacity(0.16) : Palette.amber.opacity(0.20), interactive: true)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(model.coreReady ? Palette.greenSoft : Palette.amberSoft)
-                .clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(model.coreReady ? Palette.greenBorder : Color(hex: 0xECD7AD), lineWidth: 1))
-            }
-            .buttonStyle(PressableStyle())
-            .help("Quản lý model")
+                .buttonStyle(PressableStyle())
+                .help("Quản lý model")
 
-            Button {
-                model.toggleDrawer(.models)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "shippingbox")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Models").font(uiFont(13, .semibold))
-                }
-                .foregroundColor(Palette.ink2)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.white.opacity(0.72))
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-            }
-            .buttonStyle(PressableStyle())
-
-            Button {
-                model.toggleDrawer(.settings)
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 14, weight: .medium))
+                Button {
+                    model.toggleDrawer(.models)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "shippingbox")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Models").font(uiFont(13, .semibold))
+                    }
                     .foregroundColor(Palette.ink2)
-                    .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.72))
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .liquidGlassCapsule(interactive: true)
+                }
+                .buttonStyle(PressableStyle())
+
+                Button {
+                    model.toggleDrawer(.settings)
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(Palette.ink2)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassRounded(radius: 17, interactive: true)
+                }
+                .buttonStyle(PressableStyle())
+                .help("Cài đặt (⌘,)")
             }
-            .buttonStyle(PressableStyle())
-            .help("Cài đặt (⌘,)")
         }
         .frame(minWidth: 170, alignment: .trailing)
     }
@@ -246,7 +236,7 @@ struct LangListPopover: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(currentCode == "auto" ? Palette.greenSoft.opacity(0.7) : Color.clear)
+                                .fill(currentCode == "auto" ? Palette.green.opacity(0.16) : Color.clear)
                         )
                         .contentShape(Rectangle())
                     }
@@ -278,7 +268,7 @@ struct LangListPopover: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(l.code == currentCode ? Palette.greenSoft.opacity(0.7) : Color.clear)
+                                .fill(l.code == currentCode ? Palette.green.opacity(0.16) : Color.clear)
                         )
                         .contentShape(Rectangle())
                     }

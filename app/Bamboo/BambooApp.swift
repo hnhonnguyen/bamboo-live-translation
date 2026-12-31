@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
             let visible = (NSScreen.main?.visibleFrame) ?? .zero
+            w.isMovableByWindowBackground = true
             let nearlyFull = w.frame.width > visible.width - 40 && w.frame.height > visible.height - 40
             if w.isZoomed || nearlyFull {
                 let size = NSSize(width: 1320, height: 860)
@@ -36,6 +37,7 @@ struct BambooApp: App {
                 .environmentObject(model)
                 .environmentObject(model.player)
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1320, height: 860)
         .commands {

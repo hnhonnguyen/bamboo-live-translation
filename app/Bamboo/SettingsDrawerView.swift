@@ -27,7 +27,7 @@ struct SettingsDrawerView: View {
     }
 
     private func rowDivider() -> some View {
-        Rectangle().fill(Palette.line).frame(height: 1)
+        Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
     }
 
     // MARK: - TTS
@@ -112,8 +112,7 @@ struct SettingsDrawerView: View {
                     }
                 }
                 .padding(3)
-                .background(Color(hex: 0x1B2A22, opacity: 0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             }
             .padding(.vertical, 11)
             rowDivider()
@@ -194,8 +193,7 @@ struct SettingsDrawerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
-                .background(Color(hex: 0x1B2A22, opacity: 0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .glassInset(radius: 12, tint: Color.white.opacity(0.22), border: Color.white.opacity(0.55))
                 .padding(.vertical, 10)
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
