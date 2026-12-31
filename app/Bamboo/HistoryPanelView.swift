@@ -35,6 +35,9 @@ struct HistoryPanelView: View {
                         }
                         .font(uiFont(12.5, .semibold))
                         .foregroundColor(Palette.red)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                         .buttonStyle(.plain)
                     } else {
                         Button("Xoá hết") {
@@ -45,6 +48,9 @@ struct HistoryPanelView: View {
                         }
                         .font(uiFont(12.5, .semibold))
                         .foregroundColor(Palette.ink3)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                         .buttonStyle(.plain)
                     }
                 }
@@ -248,6 +254,7 @@ struct SessionHistoryCard: View {
                             .frame(width: 24, height: 24)
                             .background(Palette.red.opacity(0.14))
                             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Xoá cả phiên này")
@@ -382,6 +389,7 @@ struct HistoryRowView: View {
                         .frame(width: 24, height: 24)
                         .background(Palette.red.opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Xoá")

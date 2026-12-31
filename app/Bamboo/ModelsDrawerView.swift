@@ -160,6 +160,9 @@ struct ModelsDrawerView: View {
                 Text(showAllPacks.value ? "Thu gọn danh sách gói" : "Hiện tất cả \(model.packs.count) gói ngôn ngữ")
                     .font(uiFont(12.5, .semibold))
                     .foregroundColor(Palette.ink3)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .padding(.top, 4)

@@ -186,6 +186,7 @@ struct ToggleSwitchView: View {
                     .shadow(color: Palette.shadow, radius: 1.5, x: 0, y: 1)
                     .padding(3)
             }
+            .contentShape(Capsule())
             .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
         }
         .buttonStyle(.plain)

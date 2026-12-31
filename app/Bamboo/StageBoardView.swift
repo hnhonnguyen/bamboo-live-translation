@@ -982,6 +982,7 @@ struct ExportPopover: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(selected ? Palette.selectedPill : Color.clear)
                 )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

@@ -164,6 +164,7 @@ struct SettingsDrawerView: View {
                                         .fill(model.settings.live_beam == beam ? Palette.selectedPill : Color.clear)
                                 )
                                 .shadow(color: model.settings.live_beam == beam ? Palette.shadow : .clear, radius: 2, x: 0, y: 1)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
