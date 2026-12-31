@@ -73,10 +73,18 @@ Bản phát hành được ký **ad-hoc** (chưa notarize bằng Apple Developer
 
 Sau khi mở, app sẽ xin quyền **Microphone** (khi bấm *Nói vào mic*) và **System Audio Recording** (khi nghe âm thanh máy) trong **System Settings → Privacy & Security**.
 
-### Yêu cầu
+### Yêu cầu & tài nguyên
 
-- macOS 14.2+ trên Apple Silicon (đã test M1 Pro 16 GB, macOS 26.7)
-- Model thiết yếu ~1.2 GB; RAM ~1.5–2 GB khi chạy
+| Hạng mục | Yêu cầu / dung lượng |
+|---|---|
+| Hệ điều hành | macOS 14.2+ trên Apple Silicon (đã test M1 Pro 16 GB, macOS 26.7) |
+| Ứng dụng | ~18 MB DMG tải về · ~52 MB sau khi cài đặt |
+| Model thiết yếu | ~1.2 GB tải về (Hy-MT2 1.8B Q4, TinyASR vi + en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 giọng) |
+| **Tổng dung lượng đĩa** | **~1.3 GB** (ứng dụng ~52 MB + model thiết yếu ~1.2 GB) |
+| Gói ngôn ngữ TinyASR thêm | ~30–40 MB mỗi gói (~45–50 MB sau giải nén) |
+| RAM | ~1.5–2 GB khi dịch/đọc trực tiếp, ~0.4 GB khi nhàn rỗi; khuyến nghị 8 GB trở lên (thoải mái với 16 GB) |
+| CPU / GPU | Apple Silicon (M1 trở lên) · Metal |
+| Kết nối mạng | Chỉ cần khi tải model; sau đó **chạy hoàn toàn offline**, không truyền dữ liệu ra ngoài |
 
 ## Build từ nguồn
 

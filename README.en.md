@@ -73,10 +73,18 @@ Releases are **ad-hoc signed** (not notarized with an Apple Developer ID), so ma
 
 After launch, the app will request **Microphone** access (when you click *Speak into mic*) and **System Audio Recording** access (when listening to system audio) in **System Settings → Privacy & Security**.
 
-### Requirements
+### Requirements & resources
 
-- macOS 14.2+ on Apple Silicon (tested on M1 Pro 16 GB, macOS 26.7)
-- ~1.2 GB of essential models; ~1.5–2 GB RAM while running
+| Item | Requirement / size |
+|---|---|
+| Operating system | macOS 14.2+ on Apple Silicon (tested on M1 Pro 16 GB, macOS 26.7) |
+| App | ~18 MB DMG download · ~52 MB installed |
+| Essential models | ~1.2 GB download (Hy-MT2 1.8B Q4, TinyASR vi + en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 voices) |
+| **Total disk space** | **~1.3 GB** (app ~52 MB + essential models ~1.2 GB) |
+| Additional TinyASR language packs | ~30–40 MB each (~45–50 MB unpacked) |
+| RAM | ~1.5–2 GB during live translation/text-to-speech, ~0.4 GB idle; 8 GB+ recommended (16 GB comfortable) |
+| CPU / GPU | Apple Silicon (M1 or newer) · Metal |
+| Network | Only needed to download models; afterwards **runs fully offline** and sends no data off your device |
 
 ## Build from Source
 
