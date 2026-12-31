@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "bamboo-cli"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "bamboo-core",
@@ -131,12 +131,13 @@ dependencies = [
 
 [[package]]
 name = "bamboo-core"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "flate2",
  "hound",
  "llama-cpp-2",
+ "ort",
  "serde",
  "serde_json",
  "symphonia",
@@ -146,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "bamboo-ffi"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "bamboo-core",

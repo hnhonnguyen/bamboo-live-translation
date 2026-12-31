@@ -44,7 +44,7 @@ extern crate alloc;
 
 mod compat;
 mod context;
-mod fbank;
+pub mod fbank;
 mod kernels;
 pub mod lid;
 mod model;

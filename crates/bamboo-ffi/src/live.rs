@@ -11,6 +11,7 @@ use crate::state::AppState;
 use bamboo_core::asr::{new_live_session, words_times, words_to_text, Event};
 use bamboo_core::audio::ASR_RATE;
 use bamboo_core::langs::lang as find_lang;
+use bamboo_core::speaker::SpeakerTracker;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
@@ -207,6 +208,8 @@ struct StreamHandle {
 
 struct AutoSeg {
     buf: Vec<f32>,
+    /// Number of leading samples in `buf` that are pre-roll before speech onset.
+    lead: usize,
     /// Sample offset of `buf[0]` in the listening session (including the pre-roll).
     start_sample: u64,
     voiced: usize,
@@ -311,6 +314,8 @@ enum AutoLiveMode {
 struct AutoLive {
     state: Arc<AppState>,
     mode: AutoLiveMode,
+    speakers: SpeakerTracker,
+    speaker_warned: bool,
     tgt_code: String,
     voice: String,
     beam: usize,
@@ -357,6 +362,29 @@ impl AutoLive {
                 .iter()
                 .find(|(l, _)| l == lang)
                 .map(|(_, p)| p.to_string()),
+        }
+    }
+
+    fn identify_speaker(&mut self, seg: &AutoSeg) -> Option<u32> {
+        if !self.state.paths.spk_ready() {
+            return None;
+        }
+        // Ignore the pre-roll and most of the trailing pause; keep a short tail for word endings.
+        let end = seg.buf.len().saturating_sub(seg.quiet.saturating_sub(1600));
+        let start = seg.lead.min(end);
+        if end.saturating_sub(start) < 1600 {
+            return None;
+        }
+        let slice = &seg.buf[start..end];
+        match self.state.speaker.embed(slice) {
+            Ok(emb) => Some(self.speakers.assign(&emb)),
+            Err(e) => {
+                if !self.speaker_warned {
+                    self.speaker_warned = true;
+                    eprintln!("bamboo speaker: {e:#}");
+                }
+                None
+            }
         }
     }
 
@@ -426,12 +454,14 @@ impl AutoLive {
         }
         if p > VAD_ON {
             let pre = std::mem::take(&mut self.pre_roll);
-            let start_sample = chunk_start.saturating_sub(pre.len() as u64);
+            let pre_len = pre.len();
+            let start_sample = chunk_start.saturating_sub(pre_len as u64);
             let mut buf = Vec::with_capacity(pre.len() + chunk.len());
             buf.extend_from_slice(&pre);
             buf.extend_from_slice(chunk);
             let mut seg = AutoSeg {
                 buf,
+                lead: pre_len,
                 start_sample,
                 voiced: chunk.len(),
                 quiet: 0,
@@ -458,6 +488,7 @@ impl AutoLive {
         commits: &[Vec<Word>],
         job_src: &str,
         detected: Option<&str>,
+        speaker: Option<u32>,
         offset_s: f64,
     ) -> bool {
         let mut any = false;
@@ -475,12 +506,12 @@ impl AutoLive {
                 end_ms = start_ms + 400;
             }
             any = true;
-            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, job_src, detected, &self.tgt_code, &self.voice);
+            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, job_src, detected, speaker, &self.tgt_code, &self.voice);
         }
         any
     }
 
-    fn finish_segment(&mut self, seg: AutoSeg) {
+    fn finish_segment(&mut self, mut seg: AutoSeg) {
         if seg.voiced < MIN_SPEECH {
             if let Some(st) = seg.stream {
                 let _ = st.tx.send(StreamCmd::Finish);
@@ -491,7 +522,7 @@ impl AutoLive {
             emit_partial(&self.state, String::new(), None);
             return;
         }
-        let stream_result = seg.stream.map(|st| {
+        let stream_result = seg.stream.take().map(|st| {
             let _ = st.tx.send(StreamCmd::Finish);
             let res = st.rx.recv_timeout(Duration::from_secs(8)).ok();
             (st.lang, st.prob, res)
@@ -518,10 +549,11 @@ impl AutoLive {
             return;
         };
         let offset_s = seg.start_sample as f64 / ASR_RATE as f64;
+        let speaker = self.identify_speaker(&seg);
         let mut emitted = false;
         if let Some((stream_lang, _, Some(res))) = &stream_result {
             if res.error.is_none() && stream_lang == &chosen_lang {
-                emitted = self.emit_commits(&res.commits, &job_src, detected.as_deref(), offset_s);
+                emitted = self.emit_commits(&res.commits, &job_src, detected.as_deref(), speaker, offset_s);
             }
         }
         if !emitted {
@@ -549,6 +581,7 @@ impl AutoLive {
                                 end_ms,
                                 &job_src,
                                 detected.as_deref(),
+                                speaker,
                                 &self.tgt_code,
                                 &self.voice,
                             );
@@ -600,6 +633,8 @@ fn run_live_session(
     let mut live = AutoLive {
         state: state.clone(),
         mode,
+        speakers: SpeakerTracker::new(),
+        speaker_warned: false,
         tgt_code: tgt_code.to_string(),
         voice: voice.to_string(),
         beam,

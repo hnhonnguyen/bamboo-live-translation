@@ -601,7 +601,12 @@ fn synthesize_blocking(state: &AppState, text: &str, tgt_lang: &str, voice: &str
         }
         TtsBackend::System => {
             let voices = state.say_voices();
-            let name = pick_say_voice(tgt_lang, &voices).ok_or_else(|| format!("macOS chưa cài giọng đọc cho {}", l.native))?;
+            let pool = bamboo_core::tts::say_voice_pool(tgt_lang, &voices);
+            let name = if !voice.is_empty() && pool.iter().any(|n| n == voice) {
+                voice.to_string()
+            } else {
+                pick_say_voice(tgt_lang, &voices).ok_or_else(|| format!("macOS chưa cài giọng đọc cho {}", l.native))?
+            };
             let pcm = say_synthesize(text, &name).map_err(err_str)?;
             if pcm.is_empty() {
                 return Err("giọng hệ thống không tạo ra âm thanh".into());
@@ -867,6 +872,7 @@ fn make_job(state: &AppState, settings: &Settings, input_step: u8, source: &str,
         source_label: source_label.to_string(),
         src_lang: settings.source_lang.clone(),
         detected_lang: None,
+        speaker: None,
         tgt_lang: settings.target_lang.clone(),
         voice: settings.voice.clone(),
         asr: StepView::skipped(),
@@ -1105,8 +1111,42 @@ pub fn run_text_target(state: &Arc<AppState>, text: String) -> Result<String, St
     Ok(id)
 }
 
+/// Pick a distinct voice for each speaker in a live session: the user's chosen voice for speaker 0
+/// (first speaker), then the remaining voices of the target backend in a stable order.
+fn voice_for_speaker(state: &AppState, speaker: Option<u32>, tgt_lang: &str, default_voice: &str) -> String {
+    let Some(spk) = speaker else { return default_voice.to_string() };
+    let Some(l) = find_lang(tgt_lang) else { return default_voice.to_string() };
+    match l.tts {
+        TtsBackend::VietTiny => {
+            let base = if viet_voice(default_voice).is_some() { default_voice } else { "hai_dang" };
+            let mut pool: Vec<&str> = vec![base];
+            for v in bamboo_core::langs::VIETVOICES {
+                if v.id != base {
+                    pool.push(v.id);
+                }
+            }
+            pool[(spk as usize) % pool.len()].to_string()
+        }
+        TtsBackend::System => {
+            let voices = state.say_voices();
+            let mut pool = bamboo_core::tts::say_voice_pool(tgt_lang, &voices);
+            if pool.is_empty() {
+                return default_voice.to_string();
+            }
+            if let Some(def) = pick_say_voice(tgt_lang, &voices) {
+                if let Some(pos) = pool.iter().position(|n| n == &def) {
+                    let name = pool.remove(pos);
+                    pool.insert(0, name);
+                }
+            }
+            pool[(spk as usize) % pool.len()].clone()
+        }
+    }
+}
+
 /// Called by the live capture thread whenever TinyASR commits a final sentence.
 /// `detected_lang` is Some when the session's input language is automatic ("auto").
+/// `speaker` is the diarized speaker id for the utterance (None when the speaker model is unavailable).
 pub fn on_live_commit(
     state: &Arc<AppState>,
     text: String,
@@ -1114,6 +1154,7 @@ pub fn on_live_commit(
     end_ms: u64,
     src_lang: &str,
     detected_lang: Option<&str>,
+    speaker: Option<u32>,
     tgt_lang: &str,
     voice: &str,
 ) {
@@ -1123,6 +1164,7 @@ pub fn on_live_commit(
     if text.is_empty() {
         return;
     }
+    let voice = voice_for_speaker(state, speaker, tgt_lang, voice);
     let (source_kind, source_label) = state.live_source.lock().unwrap().clone();
     let session_id = state.live_session_id.lock().unwrap().clone();
     let original_audio_path = session_id
@@ -1136,8 +1178,9 @@ pub fn on_live_commit(
         source_label,
         src_lang: src_lang.to_string(),
         detected_lang: detected_lang.map(|s| s.to_string()),
+        speaker,
         tgt_lang: tgt_lang.to_string(),
-        voice: voice.to_string(),
+        voice,
         asr: StepView::done(text.clone()),
         mt: StepView::pending(),
         tts: TtsView::pending(),

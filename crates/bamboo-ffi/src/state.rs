@@ -5,6 +5,7 @@ use crate::pipeline::PreviewHub;
 use bamboo_core::asr::AsrService;
 use bamboo_core::mt::MtEngine;
 use bamboo_core::paths::{data_dir, model_status, ModelPaths, ModelStatus, SayVoiceInfo};
+use bamboo_core::speaker::SpeakerService;
 use bamboo_core::tts::TtsService;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -172,6 +173,9 @@ pub struct Job {
     /// Live auto sessions set it per sentence; file auto sets it when the whole file is one language.
     #[serde(default)]
     pub detected_lang: Option<String>,
+    /// Speaker id (0-based, order of first appearance) for live diarization; each speaker gets its own voice.
+    #[serde(default)]
+    pub speaker: Option<u32>,
     pub tgt_lang: String,
     pub voice: String,
     pub asr: StepView,
@@ -215,6 +219,7 @@ pub struct MtSlot {
 pub struct AppState {
     pub paths: ModelPaths,
     pub asr: Arc<AsrService>,
+    pub speaker: Arc<SpeakerService>,
     pub tts: Arc<TtsService>,
     /// Serialises translation calls and owns the loaded model.
     pub mt: Mutex<MtSlot>,
@@ -280,6 +285,7 @@ impl AppState {
         }
         let state = Arc::new(Self {
             asr: Arc::new(AsrService::new(paths.clone())),
+            speaker: Arc::new(SpeakerService::new(&paths)),
             tts: Arc::new(TtsService::new(paths.tts_repo())),
             mt: Mutex::new(MtSlot { path: None, engine: None }),
             paths,
@@ -309,6 +315,7 @@ impl AppState {
         if state.paths.tts_ready() {
             state.tts.warmup();
         }
+        state.speaker.warmup();
         crate::pipeline::warmup_mt(state.clone());
         state
     }

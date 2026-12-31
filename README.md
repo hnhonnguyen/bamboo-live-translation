@@ -27,6 +27,7 @@ App **SwiftUI** native, lõi **Rust**, một binary duy nhất — không WebVie
   4. **Văn bản đích (bước 3)** — chỉ chạy TTS, đọc thẳng văn bản người dùng gõ.
 - **38 ngôn ngữ** của Hy-MT2. Tiếng Việt / tiếng Anh đọc bằng **VietTiny-TTS** (24 giọng ba miền, stream từng khúc); ngôn ngữ đích khác dùng giọng hệ thống macOS (`say`) nếu máy đã cài giọng đó, nếu không bản dịch vẫn hiển thị đầy đủ.
 - **38 gói nhận dạng TinyASR** tải ngay trong app (bản cài sẵn: `vi` và `en-es-it-pt`), kèm Silero VAD, TinyPar (chia đoạn) và TinyLID.
+- **Phân biệt người nói — mỗi người một giọng đọc**: trong phiên nghe trực tiếp (mic / âm thanh máy), mỗi câu nói được trích **speaker embedding** bằng **3D-Speaker CAM++ ONNX** (28 MB, chạy CPU on-device) rồi phân cụm online theo cosine (ngưỡng 0.65, tối đa 8 người/phiên). Câu của từng người được gắn nhãn màu **Người 1 / Người 2…** trong khung Nghe & Dịch, Lịch sử và toàn bộ bản ghi phiên. Mỗi speaker được gán **một giọng đọc riêng**: người đầu tiên dùng giọng bạn chọn, những người tiếp theo lấy các giọng khác trong cùng backend (VietTiny 24 giọng cho vi/en; với ngôn ngữ đích dùng macOS `say` thì lấy các giọng `say` khác nhau có trên máy). Người nói có thể đổi ngôn ngữ giữa các câu (kết hợp với chế độ NGUỒN **Tự động**) mà vẫn giữ đúng nhãn người và giọng đọc. Nếu chưa tải model phân biệt người nói (`asr-spk` trong **Models**), app tự bỏ qua bước này và đọc một giọng như cũ.
 - **Ngôn ngữ nguồn “Tự động” — nhận diện theo từng câu, trộn được nhiều thứ tiếng**: chọn **Tự động** ở bộ chọn **NGUỒN**. Với mic / âm thanh máy, Silero VAD cắt luồng thành từng câu, TinyLID chọn ngôn ngữ cho từng câu (giới hạn trong các gói TinyASR đã tải) rồi TinyASR phiên âm đúng gói/ngôn ngữ đó — nên một hội thoại có thể chuyển qua lại Việt → Anh → Tây Ban Nha… giữa các câu; chữ đang nói hiện kèm nhãn ngôn ngữ nhận diện được, mỗi câu đã chốt có nhãn ngôn ngữ riêng. Với tệp âm thanh, app cũng tự cắt câu bằng VAD, nhận diện ngôn ngữ từng câu và phiên âm trộn nhiều ngôn ngữ trong cùng một tệp. Cần tải TinyLID (đã có trong gói thiết yếu) và ít nhất một gói TinyASR hỗ trợ ngôn ngữ dịch.
 - **Hai khung, không đánh số**: **Nghe & Dịch** (một khung duy nhất cho nhận dạng + dịch) và **Đọc thành tiếng**. Trong khung Nghe & Dịch, mỗi câu là một cặp dòng: **bản dịch ở trên**, **câu gốc ở dưới** (mờ hơn, có số thứ tự); câu mới **luôn được append xuống cuối** và danh sách tự cuộn theo. Câu đang nói hiện thành dòng “ĐANG NGHE…” ở đáy với bản gốc stream dần; khi TinyASR chốt câu, bản dịch stream ra ở dòng trên và câu gốc nằm ngay dưới — cả hai cùng stream.
 - **Dịch đồng thời lúc đang nghe (giảm latency)**: trong khi người nói còn đang nói, bản gốc stream dần ở dòng “ĐANG NGHE…” và **bản dịch nháp được dịch song song, hiện ngay phía trên bản gốc** (ô này bố cục giống từng câu: bản dịch trên, câu gốc dưới). Khi TinyASR chốt câu, nếu bản dịch nháp khớp câu chốt (so khớp đã chuẩn hoá dấu câu/hoa thường) app **tái sử dụng luôn**, không phải dịch lại — nên chỉ còn chờ TTS. Nếu lệch, app dịch lại toàn câu như bình thường. Kết thúc câu bằng Silero VAD (~450 ms im lặng) cho cả chế độ chọn tay lẫn Tự động; Hy-MT2 và VietTiny-TTS được **nạp sẵn trong nền khi mở app** để câu đầu không phải chờ nạp model.
@@ -80,7 +81,7 @@ Lần đầu bấm **“Nói vào mic”**, macOS sẽ hỏi quyền micro. App 
 
 **Nghe âm thanh máy** dùng Core Audio process taps: không cần cài driver ảo (BlackHole/Loopback), bạn vẫn nghe bình thường, không cần quyền Screen Recording, và âm thanh của chính Bamboo (giọng đọc TTS) được tự động loại trừ để không bị nghe lại thành vòng lặp. Lần đầu bấm **Bắt đầu nghe** với nguồn âm thanh máy, macOS sẽ hỏi quyền **System Audio Recording** (System Settings → Privacy & Security → Screen & System Audio Recording → mục *System Audio Recording Only*). Nếu quyền bị từ chối, tap vẫn “chạy” nhưng chỉ trả về im lặng — app sẽ hiện cảnh báo trong khung “ĐANG NGHE” sau ~4 giây không có tín hiệu. Danh sách ứng dụng trong popover là các ứng dụng **đang phát âm thanh tại lúc mở menu**; muốn nghe Chrome/Edge/Zoom thì mở video hoặc cuộc họp trước rồi mở lại menu.
 
-Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyASR `vi`, `en-es-it-pt` + VAD/TinyPar/TinyLID + VietTiny-TTS và 24 giọng. Có thể tải thêm bất kỳ gói ngôn ngữ nào (35–38 MB/gói) hoặc thả `.gguf` khác vào `models/mt/`.
+Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyASR `vi`, `en-es-it-pt` + VAD/TinyPar/TinyLID + **3D-Speaker CAM++ (phân biệt người nói, ~27 MB)** + VietTiny-TTS và 24 giọng. Có thể tải thêm bất kỳ gói ngôn ngữ nào (35–38 MB/gói) hoặc thả `.gguf` khác vào `models/mt/`.
 
 ### Dữ liệu
 
@@ -93,7 +94,7 @@ Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyA
   audio/session-<id>-tts.wav         # TTS gộp của cả phiên nghe (24 kHz mono, các câu nối tiếp)
   models/
     mt/Hy-MT2-1.8B-Q4_K_M.gguf
-    asr/{vi,en-es-it-pt,…}.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz, tinylid.bin.gz
+    asr/{vi,en-es-it-pt,…}.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz, tinylid.bin.gz, speaker-embedding.onnx
     tts/…                # VietTiny ONNX, g2p.js + lexicon, 24 giọng
 ```
 
@@ -104,7 +105,7 @@ Trong **Models**: gói thiết yếu gồm Hy-MT2 1.8B Q4_K_M (~1.08 GB) + TinyA
 ```
 app/Bamboo/            SwiftUI app (BambooApp, AppModel, RustCore, AudioEngine, SystemAudioCapture, các View)
 app/Resources/         icon, logo
-crates/bamboo-core/    engine thuần: asr.rs, mt.rs, tts.rs, audio.rs, langs.rs, paths.rs
+crates/bamboo-core/    engine thuần: asr.rs, speaker.rs, mt.rs, tts.rs, audio.rs, langs.rs, paths.rs
 crates/bamboo-ffi/     C ABI (include/bamboo.h), state.rs, pipeline.rs, live.rs, downloads.rs, api.rs
 crates/bamboo-cli/     CLI thử engine & pipeline
 vendor/tinyasr/        TinyASR upstream (Apache-2.0) — bỏ [profile] để hết cảnh báo workspace
@@ -154,6 +155,7 @@ $CLI auto out.wav                  # VAD + TinyLID theo từng câu + TinyASR (t
 | TinyASR (mô hình + code Rust) | github.com/dkaraush/tinyasr · TelegramMessenger/TinyASR | Apache-2.0 |
 | Hy-MT2-1.8B GGUF | tencent/Hy-MT2-1.8B-GGUF | Apache-2.0 (theo model card) |
 | VietTiny-TTS (ONNX, giọng, G2P) | quzanh1130/VietTiny-TTS | Apache-2.0 |
+| 3D-Speaker CAM++ speaker embedding (ONNX) | modelscope/3D-Speaker · mirror csukuangfj/speaker-embedding-models | Apache-2.0 |
 | llama.cpp (qua crate `llama-cpp-2`) | ggml-org/llama.cpp | MIT |
 | ONNX Runtime (qua crate `ort`) | microsoft/onnxruntime | MIT |
 | QuickJS (qua crate `rquickjs`) | quickjs-ng | MIT |
@@ -166,7 +168,9 @@ Ghi công: TinyASR (Dmytro Karaush / Telegram), HY-MT2 (Tencent Hunyuan), VietTi
 - TTS tiếng Việt/Anh dùng VietTiny; ngôn ngữ đích khác dùng `say` của macOS nếu có giọng, nếu không chỉ xuất chữ.
 - ASR cần gói TinyASR cho ngôn ngữ nguồn. Filipino, Tây Tạng, Duy Ngô Nhĩ (có trong Hy-MT2) chưa có gói TinyASR → chỉ nhập văn bản. Tiếng Anh nằm trong gói `en-es-it-pt`.
 - **Tự động ngôn ngữ** nhận diện **theo từng câu/đoạn** (dựa trên khoảng lặng VAD): chuyển ngôn ngữ giữa các câu hoạt động tốt (kể cả trộn 2–3 thứ tiếng trong một hội thoại/tệp); đổi ngôn ngữ giữa chừng bên trong cùng một câu liền hơi (code-switching không ngắt hơi) có thể bị nhận nhầm vì mỗi phiên TinyASR chỉ nhận một ngôn ngữ. Chỉ nhận diện các ngôn ngữ thuộc 38 ngôn ngữ dịch của Hy-MT2 và có gói TinyASR đã tải; chưa hỗ trợ nhận diện ngôn ngữ cho văn bản gõ tay (cứ dịch theo ngôn ngữ đích như bình thường).
+- **Phân biệt người nói** (`speaker.rs` + `live.rs`): `SpeakerService` giữ một worker thread sở hữu ONNX session 3D-Speaker CAM++ (fbank 80 bin Kaldi giống TinyASR + trừ global mean theo metadata model, embedding 192 chiều chuẩn hoá L2). `AutoLive::identify_speaker` chạy trên từng utterance (bỏ pre-roll/khoảng lặng cuối), `SpeakerTracker` so cosine với centroid đang có: `>= 0.65` thì gộp vào người đó (cập nhật centroid có trọng số), dưới ngưỡng thì tạo speaker mới (tối đa 8). `pipeline::voice_for_speaker` chọn giọng: VietTiny xoay vòng `VIETVOICES` với giọng mặc định đứng đầu; macOS `say` dùng `say_voice_pool` (ưu tiên locale của ngôn ngữ đích) và `synthesize_blocking` ưu tiên giọng đã gán trong `Job.voice`.
 - **Thứ tự đọc realtime**: các câu live được dịch + tổng hợp TTS **tuần tự đúng thứ tự chốt câu** (`live_seq`/`live_turn`), rồi mới đẩy cue vào hàng đợi phát; câu mới không thể vượt câu cũ dù câu cũ phải dịch lại (fallback) hay câu mới tái sử dụng bản dịch nháp ngay.
+- **Phân biệt người nói** hiện áp dụng cho **phiên nghe trực tiếp** (mic / âm thanh máy), phân cụm theo từng câu nên phù hợp hội thoại 2–4 người; giọng quá giống nhau, câu quá ngắn hoặc ồn có thể bị gộp/tách nhầm. Tối đa 8 người/phiên; phiên mới bắt đầu lại từ Người 1 (không nhận diện lại người cũ qua các phiên). Với ngôn ngữ đích dùng `say`, nếu macOS chỉ cài 1 giọng cho ngôn ngữ đó thì các người vẫn cùng giọng đó dù có nhãn người. Chưa áp dụng phân biệt người nói cho lượt nhập **tệp âm thanh** (1 job/tệp dùng 1 giọng).
 - **Dịch nháp / độ trễ live**: bản dịch nháp được dịch lại theo từng partial nên có thể chậm hơn chữ gốc vài trăm ms (chữ dịch nháp chỉ cập nhật khi bản dịch của một partial hoàn tất, không hiện từng token để tránh nhấp nháy); khi câu chốt lệch nhiều so với partial cuối (hoặc câu quá ngắn chưa kịp dịch nháp) app sẽ dịch lại toàn câu — vẫn nhanh vì model đã nạp sẵn, nhưng câu đầu tiên ngay sau khi mở app có thể chậm hơn vài trăm ms trong lúc warmup chạy nền. Câu vẫn chốt sau ~450 ms im lặng để tránh cắt lời.
 - Văn bản dài dịch tuần tự theo đoạn/câu; mỗi đoạn giới hạn 4096 token ngữ cảnh.
 - Live: câu chốt theo end-of-turn của TinyASR; nói liên tục không ngắt hơi thì câu được chốt khi bấm Dừng (hoặc khi TinyASR tự cắt ~20 s).

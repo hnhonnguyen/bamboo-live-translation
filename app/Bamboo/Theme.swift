@@ -45,6 +45,35 @@ enum Palette {
     static let violetBorder = Color(hex: 0xD7C8F2)
 }
 
+func speakerColor(_ id: Int) -> Color {
+    let colors: [Color] = [
+        Palette.greenDeep,
+        Palette.violet,
+        Palette.blue,
+        Palette.amber,
+        Palette.red,
+        Color(hex: 0x0E7490),
+        Color(hex: 0x9D174D),
+        Color(hex: 0x3F6212),
+    ]
+    return colors[abs(id) % colors.count]
+}
+
+/// Small coloured "Người N" capsule shown next to a diarized sentence.
+struct SpeakerBadge: View {
+    let id: Int
+    var body: some View {
+        Text("Người \(id + 1)")
+            .font(uiFont(10, .bold))
+            .foregroundColor(speakerColor(id))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(speakerColor(id).opacity(0.12))
+            .clipShape(Capsule())
+            .fixedSize()
+    }
+}
+
 func uiFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
     .system(size: size, weight: weight)
 }
