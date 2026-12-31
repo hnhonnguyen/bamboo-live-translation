@@ -215,6 +215,15 @@ struct LiveDraftView: View {
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
                     .foregroundColor(Color(hex: 0xB23A2A))
+                if let code = model.livePartialLang, !model.livePartial.isEmpty {
+                    Text(model.lang(code)?.native ?? code)
+                        .font(uiFont(10, .semibold))
+                        .foregroundColor(Palette.greenDeep)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Palette.greenSoft)
+                        .clipShape(Capsule())
+                }
                 Spacer(minLength: 4)
                 LiveLevelMeter(meter: model.meter)
             }

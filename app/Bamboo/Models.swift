@@ -53,6 +53,8 @@ struct Job: Codable, Identifiable, Equatable {
     var source: String
     var source_label: String
     var src_lang: String
+    /// Language detected per sentence when the source is automatic ("auto"); nil otherwise.
+    var detected_lang: String?
     var tgt_lang: String
     var voice: String
     var asr: StepView
@@ -83,6 +85,17 @@ struct Lang: Codable, Identifiable, Hashable {
     var tts: String
     var say_locales: [String]
     var id: String { code }
+
+    /// Pseudo-language shown by the source picker when speech language is detected automatically.
+    static let auto = Lang(
+        code: "auto",
+        en: "Auto (detect spoken language)",
+        zh: "自动",
+        native: "Tự động",
+        asr_pack: nil,
+        tts: "System",
+        say_locales: []
+    )
 }
 
 struct AsrPack: Codable, Hashable, Identifiable {
@@ -188,6 +201,7 @@ struct LiveStateEvent: Codable {
 
 struct LiveUpdateEvent: Codable {
     var partial: String
+    var lang: String?
 }
 
 struct APIResult<T: Decodable>: Decodable {

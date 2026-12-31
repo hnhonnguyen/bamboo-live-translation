@@ -11,6 +11,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
 bamboo-core = { path = "../bamboo-core" }
+tinyasr = { path = "../../vendor/tinyasr", features = ["std"] }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

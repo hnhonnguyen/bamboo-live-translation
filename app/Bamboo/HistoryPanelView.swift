@@ -235,7 +235,7 @@ struct SessionHistoryCard: View {
                             .clipShape(Capsule())
                         }
                     }
-                    Text("\(group.srcLang) → \(group.tgtLang) · \(formatTimeOfDay(group.startedAt)) · \(group.count) câu")
+                    Text("\(model.langCodeLabel(group.srcLang)) → \(model.langCodeLabel(group.tgtLang)) · \(formatTimeOfDay(group.startedAt)) · \(group.count) câu")
                         .font(uiFont(10.5, .medium))
                         .foregroundColor(Palette.ink3)
                         .lineLimit(1)
@@ -365,7 +365,7 @@ struct HistoryRowView: View {
                         .truncationMode(.tail)
                 }
                 HStack(spacing: 8) {
-                    Text("\(job.src_lang) → \(job.tgt_lang)")
+                    Text("\(model.langCodeLabel(job.src_lang)) → \(model.langCodeLabel(job.tgt_lang))")
                         .font(uiFont(10.5, .medium))
                         .tracking(0.3)
                         .foregroundColor(Palette.ink3)

@@ -1,14 +1,22 @@
 //! Live translation session: the host (AVAudioEngine) pushes 16 kHz mono f32 chunks through
-//! `bamboo_live_push`; a dedicated thread owns the TinyASR streaming session.
+//! `bamboo_live_push`; a dedicated thread owns the audio processing.
+//!
+//! Fixed source language: one TinyASR streaming session for the whole listening session.
+//! Automatic source language (`source_lang == "auto"`): Silero VAD cuts the stream into utterances,
+//! TinyLID picks the language of each utterance (so a conversation can switch between languages),
+//! and a per-utterance streaming TinyASR session shows partials before the final transcript is committed.
 
 use crate::pipeline;
 use crate::state::AppState;
-use bamboo_core::asr::{new_live_session, words_to_text, Event};
+use bamboo_core::asr::{new_live_session, words_times, words_to_text, Event};
+use bamboo_core::audio::ASR_RATE;
 use bamboo_core::langs::lang as find_lang;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::Arc;
+use std::time::Duration;
+use tinyasr::{Models, Vad, VadState, Word};
 
 pub enum LiveMsg {
     Audio(Vec<f32>),
@@ -26,6 +34,9 @@ struct LiveState {
 #[derive(Clone, Serialize)]
 struct LiveUpdate {
     partial: String,
+    /// Language detected for the in-progress utterance in auto mode (None otherwise).
+    #[serde(default)]
+    lang: Option<String>,
 }
 
 /// Start a live translation session with the current settings. Non-blocking.
@@ -43,16 +54,31 @@ pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), Strin
     *state.live_source.lock().unwrap() = (kind, label);
     let res = (|| -> Result<(), String> {
         let settings = state.settings_snapshot();
-        let src = find_lang(&settings.source_lang).ok_or_else(|| "ngôn ngữ nguồn không hợp lệ".to_string())?;
-        let pack = src
-            .asr_pack
-            .ok_or_else(|| format!("TinyASR không có gói nhận dạng cho {} — hãy chọn ngôn ngữ khác hoặc nhập bằng văn bản.", src.native))?;
-        if !state.paths.asr_pack_installed(pack) {
-            return Err(format!("Chưa có gói nhận dạng TinyASR cho {} (pack {pack}). Hãy tải trong mục Models.", src.native));
-        }
-        if !state.paths.vad_gz().is_file() {
-            return Err("Chưa có Silero VAD (silero_vad.onnx.gz). Hãy tải trong mục Models.".into());
-        }
+        let auto = settings.source_lang == "auto";
+        let (pack, src_code) = if auto {
+            if !state.paths.vad_gz().is_file() {
+                return Err("Chưa có Silero VAD (silero_vad.onnx.gz). Hãy tải trong mục Models.".into());
+            }
+            if !state.paths.lid_gz().is_file() {
+                return Err("Chưa có TinyLID (nhận diện ngôn ngữ nói). Hãy tải trong mục Models.".into());
+            }
+            if state.asr.candidates().is_empty() {
+                return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
+            }
+            (String::new(), "auto".to_string())
+        } else {
+            let src = find_lang(&settings.source_lang).ok_or_else(|| "ngôn ngữ nguồn không hợp lệ".to_string())?;
+            let pack = src
+                .asr_pack
+                .ok_or_else(|| format!("TinyASR không có gói nhận dạng cho {} — hãy chọn ngôn ngữ khác hoặc nhập bằng văn bản.", src.native))?;
+            if !state.paths.asr_pack_installed(pack) {
+                return Err(format!("Chưa có gói nhận dạng TinyASR cho {} (pack {pack}). Hãy tải trong mục Models.", src.native));
+            }
+            if !state.paths.vad_gz().is_file() {
+                return Err("Chưa có Silero VAD (silero_vad.onnx.gz). Hãy tải trong mục Models.".into());
+            }
+            (pack.to_string(), src.code.to_string())
+        };
         let (tx, rx) = mpsc::sync_channel::<LiveMsg>(1024);
         *state.live_tx.lock().unwrap() = Some(tx);
         // One listening session per start/stop cycle; sentences committed while it runs share the id.
@@ -60,19 +86,21 @@ pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), Strin
         *state.live_session_id.lock().unwrap() = Some(session_id.clone());
         state.sink.emit("live-state", &LiveState { active: true, error: None, session_id: Some(session_id.clone()) });
         let state2 = state.clone();
-        let src_code = src.code.to_string();
         let tgt_code = settings.target_lang.clone();
         let voice = settings.voice.clone();
         let beam = settings.live_beam as usize;
-        let pack = pack.to_string();
         let thread_sid = session_id.clone();
         std::thread::Builder::new()
             .name("bamboo-live".into())
             .spawn(move || {
-                let result = run_session(&state2, &thread_sid, &pack, &src_code, &tgt_code, &voice, beam, rx);
+                let result = if auto {
+                    run_auto_session(&state2, &thread_sid, &tgt_code, &voice, beam, rx)
+                } else {
+                    run_session(&state2, &thread_sid, &pack, &src_code, &tgt_code, &voice, beam, rx)
+                };
                 *state2.live_tx.lock().unwrap() = None;
                 *state2.live_session_id.lock().unwrap() = None;
-                state2.sink.emit("live-update", &LiveUpdate { partial: String::new() });
+                state2.sink.emit("live-update", &LiveUpdate { partial: String::new(), lang: None });
                 match result {
                     Ok(()) => state2.sink.emit("live-state", &LiveState { active: false, error: None, session_id: Some(session_id) }),
                     Err(e) => state2.sink.emit("live-state", &LiveState { active: false, error: Some(e), session_id: Some(session_id) }),
@@ -113,6 +141,29 @@ pub fn stop(state: &AppState) {
     }
 }
 
+fn write_session_writer(state: &AppState, session_id: &str) -> Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>> {
+    // Record the original (source) audio of the session so it can be exported later:
+    // audio/session-<id>-src.wav, 16 kHz mono 16-bit — the same audio TinyASR hears.
+    let src_path = state.paths.audio_dir().join(format!("session-{session_id}-src.wav"));
+    hound::WavWriter::create(
+        &src_path,
+        hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int },
+    )
+    .ok()
+}
+
+fn write_pcm(writer: &mut Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>, pcm: &[f32]) {
+    if let Some(w) = writer.as_mut() {
+        for &x in pcm {
+            let _ = w.write_sample((x.clamp(-1.0, 1.0) * 32767.0) as i16);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fixed source language
+// ---------------------------------------------------------------------------------------------
+
 fn run_session(
     state: &Arc<AppState>,
     session_id: &str,
@@ -126,25 +177,14 @@ fn run_session(
     let models = state.asr.load_pack(pack).map_err(|e| format!("{e:#}"))?;
     let mut session = new_live_session(&models, src_code, beam).map_err(|e| format!("{e:#}"))?;
 
-    // Record the original (source) audio of the session so it can be exported later:
-    // audio/session-<id>-src.wav, 16 kHz mono 16-bit — the same audio TinyASR hears.
-    let src_path = state.paths.audio_dir().join(format!("session-{session_id}-src.wav"));
-    let mut writer = hound::WavWriter::create(
-        &src_path,
-        hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int },
-    )
-    .ok();
+    let mut writer = write_session_writer(state, session_id);
 
     let mut partial = String::new();
     let mut last_emitted = String::new();
     loop {
         match rx.recv() {
             Ok(LiveMsg::Audio(pcm)) => {
-                if let Some(w) = writer.as_mut() {
-                    for &x in &pcm {
-                        let _ = w.write_sample((x.clamp(-1.0, 1.0) * 32767.0) as i16);
-                    }
-                }
+                write_pcm(&mut writer, &pcm);
                 for ev in session.push(&pcm) {
                     handle_event(state, ev, &mut partial, &mut last_emitted, src_code, tgt_code, voice);
                 }
@@ -181,12 +221,12 @@ fn handle_event(
                 if end_ms <= start_ms {
                     end_ms = start_ms + 500;
                 }
-                pipeline::on_live_commit(state, text, start_ms, end_ms, src_code, tgt_code, voice);
+                pipeline::on_live_commit(state, text, start_ms, end_ms, src_code, None, tgt_code, voice);
             }
             partial.clear();
             if !last_emitted.is_empty() {
                 last_emitted.clear();
-                state.sink.emit("live-update", &LiveUpdate { partial: String::new() });
+                state.sink.emit("live-update", &LiveUpdate { partial: String::new(), lang: None });
             }
         }
         Event::Partial { open, tail } => {
@@ -196,9 +236,389 @@ fn handle_event(
             if now != *last_emitted {
                 *partial = now.clone();
                 *last_emitted = now.clone();
-                state.sink.emit("live-update", &LiveUpdate { partial: now });
+                state.sink.emit("live-update", &LiveUpdate { partial: now, lang: None });
             }
         }
         Event::Replace(_) | Event::Eou { .. } => {}
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Automatic source language (per-utterance LID; mixed-language conversations)
+// ---------------------------------------------------------------------------------------------
+
+/// Silero VAD chunk size (32 ms at 16 kHz).
+const VAD_CHUNK: usize = 512;
+/// Silence kept before speech onset so the first consonant is not clipped (200 ms).
+const PRE_ROLL: usize = 3_200;
+/// Utterances shorter than this are treated as noise (200 ms).
+const MIN_SPEECH: usize = 3_200;
+/// A pause this long ends the current utterance (450 ms).
+const END_SILENCE: usize = 7_200;
+/// Hard cap on one utterance so latency and memory stay bounded (20 s).
+const MAX_SEG: usize = 20 * 16_000;
+const VAD_ON: f32 = 0.5;
+const VAD_OFF: f32 = 0.35;
+/// Voiced speech before the first language guess (0.8 s).
+const STREAM_LID_AT: usize = 12_800;
+/// Retry language detection every 0.4 s while the guess is uncertain.
+const LID_RETRY: usize = 6_400;
+/// After this much speech accept the best guess even with a low probability (2 s).
+const LID_FORCE_AT: usize = 32_000;
+
+enum StreamCmd {
+    Audio(Vec<f32>),
+    Finish,
+}
+
+struct StreamResult {
+    commits: Vec<Vec<Word>>,
+    error: Option<String>,
+}
+
+struct StreamHandle {
+    tx: Sender<StreamCmd>,
+    rx: Receiver<StreamResult>,
+    lang: String,
+    prob: f32,
+}
+
+struct AutoSeg {
+    buf: Vec<f32>,
+    /// Sample offset of `buf[0]` in the listening session (including the pre-roll).
+    start_sample: u64,
+    voiced: usize,
+    quiet: usize,
+    next_lid_at: usize,
+    stream: Option<StreamHandle>,
+}
+
+fn emit_partial(state: &AppState, text: String, lang: Option<&str>) {
+    state.sink.emit("live-update", &LiveUpdate { partial: text, lang: lang.map(|s| s.to_string()) });
+}
+
+fn handle_worker_events(
+    state: &AppState,
+    lang: &str,
+    events: Vec<Event>,
+    commits: &mut Vec<Vec<Word>>,
+    last_partial: &mut String,
+    emit: bool,
+) {
+    for ev in events {
+        match ev {
+            Event::Commit(words) => {
+                if !words.is_empty() {
+                    commits.push(words);
+                }
+                if !last_partial.is_empty() {
+                    last_partial.clear();
+                    if emit {
+                        emit_partial(state, String::new(), Some(lang));
+                    }
+                }
+            }
+            Event::Partial { open, tail } => {
+                if !emit {
+                    continue;
+                }
+                let mut all = open;
+                all.extend(tail);
+                let now = words_to_text(&all).trim().to_string();
+                if now != *last_partial {
+                    *last_partial = now.clone();
+                    emit_partial(state, now, Some(lang));
+                }
+            }
+            Event::Replace(_) | Event::Eou { .. } => {}
+        }
+    }
+}
+
+/// Spawn a TinyASR streaming session for one utterance (owns the models Arc for the thread's lifetime).
+fn spawn_stream_worker(
+    state: Arc<AppState>,
+    models: Arc<Models>,
+    lang: String,
+    beam: usize,
+    initial: Vec<f32>,
+) -> Option<(Sender<StreamCmd>, Receiver<StreamResult>)> {
+    let (cmd_tx, cmd_rx) = mpsc::channel::<StreamCmd>();
+    let (res_tx, res_rx) = mpsc::sync_channel::<StreamResult>(1);
+    let worker_lang = lang.clone();
+    let spawned = std::thread::Builder::new().name("bamboo-auto-stream".into()).spawn(move || {
+        let mut result = StreamResult { commits: Vec::new(), error: None };
+        let mut session = match new_live_session(&models, &worker_lang, beam) {
+            Ok(s) => s,
+            Err(e) => {
+                result.error = Some(format!("{e:#}"));
+                let _ = res_tx.send(result);
+                return;
+            }
+        };
+        let mut last_partial = String::new();
+        let evs = session.push(&initial);
+        handle_worker_events(&state, &worker_lang, evs, &mut result.commits, &mut last_partial, true);
+        loop {
+            match cmd_rx.recv() {
+                Ok(StreamCmd::Audio(chunk)) => {
+                    let evs = session.push(&chunk);
+                    handle_worker_events(&state, &worker_lang, evs, &mut result.commits, &mut last_partial, true);
+                }
+                Ok(StreamCmd::Finish) | Err(_) => break,
+            }
+        }
+        let evs = session.finish();
+        handle_worker_events(&state, &worker_lang, evs, &mut result.commits, &mut last_partial, false);
+        let _ = res_tx.send(result);
+    });
+    match spawned {
+        Ok(_) => Some((cmd_tx, res_rx)),
+        Err(_) => None,
+    }
+}
+
+struct AutoLive {
+    state: Arc<AppState>,
+    candidates: Vec<(String, &'static str)>,
+    tgt_code: String,
+    voice: String,
+    beam: usize,
+    vad: Vad,
+    vad_state: VadState,
+    pending: Vec<f32>,
+    pre_roll: Vec<f32>,
+    /// Samples fed to the VAD so far (session timeline).
+    vad_pos: u64,
+    seg: Option<AutoSeg>,
+}
+
+impl AutoLive {
+    fn detect(&self, audio: &[f32]) -> Option<(String, f32)> {
+        let names: Vec<&str> = self.candidates.iter().map(|(l, _)| l.as_str()).collect();
+        match self.state.asr.detect_language(audio, &names) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("bamboo auto-lid: {e:#}");
+                None
+            }
+        }
+    }
+
+    fn pack_for(&self, lang: &str) -> Option<&'static str> {
+        self.candidates.iter().find(|(l, _)| l == lang).map(|(_, p)| *p)
+    }
+
+    fn start_stream(&self, seg: &mut AutoSeg, lang: String, prob: f32) {
+        let Some(pack) = self.pack_for(&lang) else { return };
+        let models = match self.state.asr.load_pack(pack) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("bamboo auto-pack: {e:#}");
+                return;
+            }
+        };
+        let initial = seg.buf.clone();
+        if let Some((tx, rx)) = spawn_stream_worker(self.state.clone(), models, lang.clone(), self.beam, initial) {
+            seg.stream = Some(StreamHandle { tx, rx, lang, prob });
+        }
+    }
+
+    fn push(&mut self, audio: &[f32]) {
+        self.pending.extend_from_slice(audio);
+        let n = self.pending.len() / VAD_CHUNK * VAD_CHUNK;
+        if n == 0 {
+            return;
+        }
+        let data: Vec<f32> = self.pending.drain(..n).collect();
+        for chunk in data.chunks_exact(VAD_CHUNK) {
+            let p = self.vad.chunk(&mut self.vad_state, chunk);
+            let chunk_start = self.vad_pos;
+            self.vad_pos += VAD_CHUNK as u64;
+            self.process_chunk(chunk, p, chunk_start);
+        }
+    }
+
+    fn process_chunk(&mut self, chunk: &[f32], p: f32, chunk_start: u64) {
+        if let Some(mut seg) = self.seg.take() {
+            seg.buf.extend_from_slice(chunk);
+            if p > VAD_OFF {
+                seg.quiet = 0;
+                seg.voiced += chunk.len();
+            } else {
+                seg.quiet += chunk.len();
+            }
+            if let Some(st) = &seg.stream {
+                let _ = st.tx.send(StreamCmd::Audio(chunk.to_vec()));
+            } else if seg.voiced >= STREAM_LID_AT && seg.voiced >= seg.next_lid_at {
+                seg.next_lid_at = seg.voiced + LID_RETRY;
+                if let Some((lang, prob)) = self.detect(&seg.buf) {
+                    if prob >= 0.45 || seg.voiced >= LID_FORCE_AT {
+                        self.start_stream(&mut seg, lang, prob);
+                    }
+                }
+            }
+            if seg.quiet >= END_SILENCE || seg.buf.len() >= MAX_SEG {
+                self.finish_segment(seg);
+            } else {
+                self.seg = Some(seg);
+            }
+            return;
+        }
+        if p > VAD_ON {
+            let pre = std::mem::take(&mut self.pre_roll);
+            let start_sample = chunk_start.saturating_sub(pre.len() as u64);
+            let mut buf = Vec::with_capacity(pre.len() + chunk.len());
+            buf.extend_from_slice(&pre);
+            buf.extend_from_slice(chunk);
+            self.seg = Some(AutoSeg {
+                buf,
+                start_sample,
+                voiced: chunk.len(),
+                quiet: 0,
+                next_lid_at: STREAM_LID_AT,
+                stream: None,
+            });
+        } else {
+            self.pre_roll.extend_from_slice(chunk);
+            if self.pre_roll.len() > PRE_ROLL {
+                let cut = self.pre_roll.len() - PRE_ROLL;
+                self.pre_roll.drain(..cut);
+            }
+        }
+    }
+
+    fn emit_commits(&self, commits: &[Vec<Word>], lang: &str, offset_s: f64) -> bool {
+        let mut any = false;
+        for words in commits {
+            let text = words_to_text(words).trim().to_string();
+            if text.is_empty() {
+                continue;
+            }
+            let (s, e) = words_times(words);
+            let s = s.max(0.0) as f64;
+            let e = (e.max(s as f32)) as f64;
+            let start_ms = ((offset_s + s) * 1000.0).round() as u64;
+            let mut end_ms = ((offset_s + e) * 1000.0).round() as u64;
+            if end_ms <= start_ms {
+                end_ms = start_ms + 400;
+            }
+            any = true;
+            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, "auto", Some(lang), &self.tgt_code, &self.voice);
+        }
+        any
+    }
+
+    fn finish_segment(&mut self, seg: AutoSeg) {
+        if seg.voiced < MIN_SPEECH {
+            if let Some(st) = seg.stream {
+                let _ = st.tx.send(StreamCmd::Finish);
+                let _ = st.rx.recv_timeout(Duration::from_secs(2));
+            }
+            emit_partial(&self.state, String::new(), None);
+            return;
+        }
+        let stream_result = seg.stream.map(|st| {
+            let _ = st.tx.send(StreamCmd::Finish);
+            let res = st.rx.recv_timeout(Duration::from_secs(8)).ok();
+            (st.lang, st.prob, res)
+        });
+        let final_det = self.detect(&seg.buf);
+        let chosen: Option<(String, f32)> = match (&final_det, &stream_result) {
+            (Some((lang, prob)), _) => Some((lang.clone(), *prob)),
+            (None, Some((lang, prob, _))) => Some((lang.clone(), *prob)),
+            _ => None,
+        };
+        let Some((chosen_lang, _)) = chosen else {
+            emit_partial(&self.state, String::new(), None);
+            return;
+        };
+        let offset_s = seg.start_sample as f64 / ASR_RATE as f64;
+        let mut emitted = false;
+        if let Some((stream_lang, _, Some(res))) = &stream_result {
+            if res.error.is_none() && stream_lang == &chosen_lang {
+                emitted = self.emit_commits(&res.commits, &chosen_lang, offset_s);
+            }
+        }
+        if !emitted {
+            // Offline full-context pass on the utterance with the final language (also used when the
+            // language guessed during streaming turned out different at the end of the utterance).
+            if let Some(pack) = self.pack_for(&chosen_lang) {
+                match self.state.asr.transcribe(pack, &chosen_lang, &seg.buf, |_| {}) {
+                    Ok(blocks) => {
+                        for b in blocks {
+                            let text = b.text.trim().to_string();
+                            if text.is_empty() {
+                                continue;
+                            }
+                            let s = offset_s + b.start.max(0.0) as f64;
+                            let e = offset_s + b.end.max(b.start) as f64;
+                            let start_ms = (s * 1000.0).round() as u64;
+                            let mut end_ms = (e * 1000.0).round() as u64;
+                            if end_ms <= start_ms {
+                                end_ms = start_ms + 400;
+                            }
+                            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, "auto", Some(&chosen_lang), &self.tgt_code, &self.voice);
+                        }
+                    }
+                    Err(e) => eprintln!("bamboo auto-transcribe: {e:#}"),
+                }
+            }
+        }
+        emit_partial(&self.state, String::new(), None);
+    }
+
+    fn finish(&mut self) {
+        self.pending.clear();
+        if let Some(seg) = self.seg.take() {
+            self.finish_segment(seg);
+        } else {
+            emit_partial(&self.state, String::new(), None);
+        }
+    }
+}
+
+fn run_auto_session(
+    state: &Arc<AppState>,
+    session_id: &str,
+    tgt_code: &str,
+    voice: &str,
+    beam: usize,
+    rx: mpsc::Receiver<LiveMsg>,
+) -> Result<(), String> {
+    let candidates = state.asr.candidates();
+    if candidates.is_empty() {
+        return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
+    }
+    let vad_bytes = state.asr.vad_bytes().map_err(|e| format!("{e:#}"))?;
+    let vad = Vad::from_onnx(&vad_bytes).map_err(|e| format!("Silero VAD: {e}"))?;
+    let mut live = AutoLive {
+        state: state.clone(),
+        candidates,
+        tgt_code: tgt_code.to_string(),
+        voice: voice.to_string(),
+        beam,
+        vad,
+        vad_state: VadState::new(),
+        pending: Vec::new(),
+        pre_roll: Vec::new(),
+        vad_pos: 0,
+        seg: None,
+    };
+    let mut writer = write_session_writer(state, session_id);
+    loop {
+        match rx.recv() {
+            Ok(LiveMsg::Audio(pcm)) => {
+                write_pcm(&mut writer, &pcm);
+                live.push(&pcm);
+            }
+            Ok(LiveMsg::Stop) => break,
+            Err(_) => break,
+        }
+    }
+    live.finish();
+    if let Some(w) = writer.take() {
+        let _ = w.finalize();
+    }
+    Ok(())
 }

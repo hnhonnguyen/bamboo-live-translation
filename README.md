@@ -27,6 +27,7 @@ App **SwiftUI** native, lõi **Rust**, một binary duy nhất — không WebVie
   4. **Văn bản đích (bước 3)** — chỉ chạy TTS, đọc thẳng văn bản người dùng gõ.
 - **38 ngôn ngữ** của Hy-MT2. Tiếng Việt / tiếng Anh đọc bằng **VietTiny-TTS** (24 giọng ba miền, stream từng khúc); ngôn ngữ đích khác dùng giọng hệ thống macOS (`say`) nếu máy đã cài giọng đó, nếu không bản dịch vẫn hiển thị đầy đủ.
 - **38 gói nhận dạng TinyASR** tải ngay trong app (bản cài sẵn: `vi` và `en-es-it-pt`), kèm Silero VAD, TinyPar (chia đoạn) và TinyLID.
+- **Ngôn ngữ nguồn “Tự động” — nhận diện theo từng câu, trộn được nhiều thứ tiếng**: chọn **Tự động** ở bộ chọn **NGUỒN**. Với mic / âm thanh máy, Silero VAD cắt luồng thành từng câu, TinyLID chọn ngôn ngữ cho từng câu (giới hạn trong các gói TinyASR đã tải) rồi TinyASR phiên âm đúng gói/ngôn ngữ đó — nên một hội thoại có thể chuyển qua lại Việt → Anh → Tây Ban Nha… giữa các câu; chữ đang nói hiện kèm nhãn ngôn ngữ nhận diện được, mỗi câu đã chốt có nhãn ngôn ngữ riêng. Với tệp âm thanh, app cũng tự cắt câu bằng VAD, nhận diện ngôn ngữ từng câu và phiên âm trộn nhiều ngôn ngữ trong cùng một tệp. Cần tải TinyLID (đã có trong gói thiết yếu) và ít nhất một gói TinyASR hỗ trợ ngôn ngữ dịch.
 - **Hai khung, không đánh số**: **Nghe & Dịch** (một khung duy nhất cho nhận dạng + dịch) và **Đọc thành tiếng**. Trong khung Nghe & Dịch, mỗi câu là một cặp dòng: **bản dịch ở trên**, **câu gốc ở dưới** (mờ hơn, có số thứ tự); câu mới **luôn được append xuống cuối** và danh sách tự cuộn theo. Câu đang nói hiện thành dòng “ĐANG NGHE…” ở đáy với bản gốc stream dần; khi TinyASR chốt câu, bản dịch stream ra ở dòng trên và câu gốc nằm ngay dưới — cả hai cùng stream.
 - **Đọc thành tiếng có hàng đợi (queue)**: khi dịch xong từng câu, giọng đọc được **xếp hàng và đọc lần lượt đến hết câu** — câu mới không bao giờ cắt ngang câu đang đọc; câu đọc nhanh hơn phát thì chờ trong hàng đợi (khung nghe hiển thị “Hàng đợi: còn N câu sẽ đọc tiếp”). **Tốc độ đọc** điều chỉnh ngay lúc đang phát (0.75× · 1× · 1.25× · 1.5× · 2×), áp dụng tức thì cho câu đang đọc và cả hàng đợi.
 - **Mỗi phiên nghe = 1 mục lịch sử, 1 tệp âm thanh**: các câu TinyASR chốt trong cùng một lần bấm *Nói vào mic / Bắt đầu nghe → Dừng* được gom vào **một session duy nhất** — trong Lịch sử là một thẻ chứa **toàn bộ bản phiên âm, mỗi câu một dòng** (kèm dòng “Đang nghe…” khi đang chạy); khung Đọc thành tiếng hiển thị **một player duy nhất cho cả phiên** (một tệp audio lồng tiếng gồm các câu nối liền, khoảng lặng 120 ms). Lượt nhập tệp hoặc gõ văn bản vẫn là từng mục riêng.
@@ -63,6 +64,7 @@ Lần đầu bấm **“Nói vào mic”**, macOS sẽ hỏi quyền micro. App 
 | Thao tác | Cách làm |
 |---|---|
 | Dịch từ micro | Chọn **Micro** ở “NGUỒN NGHE” → **Nói vào mic** (⌘⇧M) → nói → ngắt hơi để chốt câu; bấm **Dừng mic** để kết thúc (câu đang dở cũng được chốt) |
+| Ngôn ngữ nguồn Tự động | Bấm bộ chọn **NGUỒN** trên thanh trên → chọn **Tự động** (nhận diện theo từng câu, trộn nhiều thứ tiếng trong một phiên/tệp). Nút ⇄ đảo chiều tạm khoá khi NGUỒN đang Tự động; cần gói TinyASR cho các ngôn ngữ sẽ nói (và TinyLID/VAD) |
 | Dịch âm thanh máy (họp, YouTube…) | Bấm pill **Âm thanh máy** → chọn **Toàn bộ âm thanh máy** hoặc một **ứng dụng đang phát** → **Bắt đầu nghe**; bấm **Dừng nghe** để kết thúc |
 | Dịch tệp âm thanh | **Tệp âm thanh** (⌘O) hoặc kéo thả tệp vào cửa sổ |
 | Nhập ở bước 2 | Gõ vào ô cuối thẻ **Dịch** → Enter |
@@ -112,6 +114,8 @@ scripts/               build-app.sh · build-dmg.sh · fetch-models.sh · make_i
 - **Rust → Swift**: `crates/bamboo-ffi/include/bamboo.h`. Hàm trả `char*` JSON `{"ok":true,"data":…}` (hoặc `{"ok":false,"error":…}`), giải phóng bằng `bamboo_string_free`. Sự kiện bất đồng bộ đẩy qua callback `bamboo_event_fn` dạng `{"event":"…","payload":{…}}` (`job-update`, `job-remove`, `history-cleared`, `settings`, `models-changed`, `download-progress`, `live-state`, `live-update`) — Swift decode và dispatch lên main thread.
 - **Pipeline** (`bamboo-ffi/src/pipeline.rs`): mỗi job là một `Job` gồm 3 `StepView` + `TtsView` + `audio_path`. Dịch tuần tự qua một llama context (Mutex), văn bản dài được chia theo đoạn/câu (≤900 ký tự). TTS chạy trên worker thread riêng (QuickJS + ONNX session không `Send`). Khi TTS xong, `job-update` cuối chứa `audio_path`; Swift tự phát nếu `auto_speak` bật (hoặc job từ bước 3).
 - **Mic live**: AVAudioEngine tap → AVAudioConverter về 16 kHz mono float32 → `bamboo_live_push` (channel có giới hạn, không bao giờ block audio thread) → luồng `bamboo-live` chạy `tinyasr::Session`; mỗi `Commit` tạo job và spawn dịch + đọc.
+- **Live tự động ngôn ngữ** (`live.rs` → `AutoLive`): luồng live chạy Silero VAD độc lập trên từng khung 32 ms (pre-roll 200 ms, câu kết thúc sau 450 ms im lặng, tối đa 20 s/câu); khi đủ ~0.8 s tiếng nói, TinyLID đoán ngôn ngữ và một worker TinyASR streaming riêng cho câu đó phát chữ nháp (`live-update` kèm `lang`); hết câu, LID chốt lại ngôn ngữ — nếu khớp thì dùng kết quả streaming, nếu đổi thì phiên âm lại toàn ngữ cảnh bằng gói đúng — rồi tạo job với `src_lang = "auto"` + `detected_lang = <mã ngôn ngữ>` (UI hiện nhãn ngôn ngữ cho từng câu). Bản ghi gốc `session-<id>-src.wav` vẫn ghi liên tục như chế độ chọn tay.
+- **Tệp tự động ngôn ngữ** (`asr.rs` → `transcribe_auto`): `detect_utterances` cắt tệp bằng Silero VAD, TinyLID nhận diện từng đoạn (gộp các đoạn cùng ngôn ngữ liền kề), `Transcription` phiên âm từng đoạn với đúng gói/ngôn ngữ và cộng mốc thời gian gốc; `pipeline.rs` ghi `source_cues` cho từng đoạn, `detected_lang` nếu cả tệp một ngôn ngữ (hỗn hợp thì `null`, UI hiện “Tự động”).
 - **Hàng đợi phát & tốc độ** (`AudioEngine.swift`): `AudioPlayer` là một FIFO queue các `PlaybackItem` (file + đoạn `[startMs, endMs]`); mỗi câu live TTS xong được `enqueue` đoạn `tts_cues` của nó trong tệp phiên, phát hết đoạn mới sang câu kế tiếp; `AVAudioPlayer.enableRate = true` + `rate` cho phép đổi tốc độ 0.5–2× tức thì. `tts_speed` lưu trong `settings.json`.
 - **Khung Nghe & Dịch** (`DialoguePaneView` + `DialogueRow`): một `ScrollViewReader` cuộn xuống cuối mỗi khi danh sách/câu đang nói/bản dịch đổi; `LiveDraftRow` ở đáy hiển thị câu đang nói.
 - **Xuất sync** (`Export.swift` → `buildSyncedDub`): đọc WAV TTS 24 kHz bằng `AVAudioFile`, cắt từng cụm câu theo `tts_cues`, đặt vào mốc `source_cues.start_ms` (đệm 0), ghi WAV 16-bit bằng `writeWav16`; SRT sync lấy đúng các mốc đã đặt.
@@ -120,7 +124,7 @@ scripts/               build-app.sh · build-dmg.sh · fetch-models.sh · make_i
   - **Vì sao không dùng Tauri/React?** Ban đầu dự án thử Tauri + React; sau khi chuyển sang yêu cầu SwiftUI, phần web được bỏ, còn lõi Rust giữ nguyên và được đóng gói lại thành static lib cho Swift.
 - **Ghi chú kỹ thuật**:
   - VietTiny chạy ONNX Runtime với `AutoDevicePolicy::PreferCPU` + CPU EP; mặc định ONNX Runtime trên macOS tự chọn CoreML EP và lỗi với đồ thị int8/dynamic-shape của VietTiny.
-  - `crates/bamboo-cli/build.rs` link `libclang_rt.osx.a` vì ONNX Runtime tĩnh (CoreML EP) cần `___isPlatformVersionAtLeast` mà link kiểu Rust không kéo vào; app Swift nhận sẵn qua `swiftc`.
+  - `crates/bamboo-cli/build.rs` và `crates/bamboo-ffi/build.rs` link `libclang_rt.osx.a` vì ONNX Runtime tĩnh (CoreML EP) cần `___isPlatformVersionAtLeast` mà link kiểu Rust không kéo vào; app Swift nhận sẵn qua `swiftc`.
   - llama.cpp được im log (`LlamaBackend::void_logs`) để không rác stderr.
   - **Âm thanh máy** (`SystemAudioCapture.swift`): `CATapDescription` + `AudioHardwareCreateProcessTap` + một aggregate device riêng tư (`kAudioAggregateDeviceIsPrivateKey`) + `AudioDeviceCreateIOProcIDWithBlock`; tap “toàn bộ” loại trừ HAL process object của chính Bamboo; tap “một ứng dụng” gom mọi process con (helper) cùng tên app (ví dụ `com.google.Chrome.helper.*` → Google Chrome) vào một mixdown. Dữ liệu được chuyển về 16 kHz mono qua `AVAudioConverter` rồi đi chung đường `bamboo_live_push` với micro. `bamboo_live_start(kind, label)` lưu loại nhãn (“mic”/“system”, “Âm thanh máy”, tên app) vào `Job.source`/`Job.source_label`.
 
@@ -136,6 +140,7 @@ $CLI asr out.wav --pack vi --lang vi
 $CLI mt "Hôm nay trời đẹp quá." --to en
 $CLI pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
 $CLI live-sim out.wav --pack vi --lang vi   # phát lại WAV theo thời gian thực qua TinyASR streaming
+$CLI auto out.wav                  # VAD + TinyLID theo từng câu + TinyASR (tệp trộn nhiều ngôn ngữ)
 ```
 
 Đo trên M1 Pro (bản release): STT 3.77 s audio ≈ 0.21 s; dịch câu ngắn ≈ 0.45 s (gồm nạp model lần đầu); TTS 4.8 s audio ≈ 0.7 s.
@@ -158,7 +163,7 @@ Ghi công: TinyASR (Dmytro Karaush / Telegram), HY-MT2 (Tencent Hunyuan), VietTi
 
 - TTS tiếng Việt/Anh dùng VietTiny; ngôn ngữ đích khác dùng `say` của macOS nếu có giọng, nếu không chỉ xuất chữ.
 - ASR cần gói TinyASR cho ngôn ngữ nguồn. Filipino, Tây Tạng, Duy Ngô Nhĩ (có trong Hy-MT2) chưa có gói TinyASR → chỉ nhập văn bản. Tiếng Anh nằm trong gói `en-es-it-pt`.
-- Chưa có "tự nhận diện ngôn ngữ nói" trong UI (TinyLID đã có trong core + model manager); ngôn ngữ nguồn chọn tay.
+- **Tự động ngôn ngữ** nhận diện **theo từng câu/đoạn** (dựa trên khoảng lặng VAD): chuyển ngôn ngữ giữa các câu hoạt động tốt (kể cả trộn 2–3 thứ tiếng trong một hội thoại/tệp); đổi ngôn ngữ giữa chừng bên trong cùng một câu liền hơi (code-switching không ngắt hơi) có thể bị nhận nhầm vì mỗi phiên TinyASR chỉ nhận một ngôn ngữ. Chỉ nhận diện các ngôn ngữ thuộc 38 ngôn ngữ dịch của Hy-MT2 và có gói TinyASR đã tải; chưa hỗ trợ nhận diện ngôn ngữ cho văn bản gõ tay (cứ dịch theo ngôn ngữ đích như bình thường).
 - Văn bản dài dịch tuần tự theo đoạn/câu; mỗi đoạn giới hạn 4096 token ngữ cảnh.
 - Live: câu chốt theo end-of-turn của TinyASR; nói liên tục không ngắt hơi thì câu được chốt khi bấm Dừng (hoặc khi TinyASR tự cắt ~20 s).
 - Xuất sync: chỉ áp dụng cho **phiên nghe trực tiếp** (mỗi câu nguồn ứng với một cụm câu dịch); lượt nhập tệp/văn bản chỉ có kiểu realtime. Tệp sync dài bằng mốc kết thúc của câu lồng tiếng cuối cùng (có thể ngắn hơn hoặc dài hơn audio gốc nếu giọng đọc nhanh/chậm).

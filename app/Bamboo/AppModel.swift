@@ -47,6 +47,8 @@ final class AppModel: ObservableObject {
     /// Id of the listening session currently running (all its sentences share this session id).
     @Published var liveSessionId: String?
     @Published var livePartial = ""
+    /// Language detected for the in-progress auto-language utterance (nil in fixed-language mode).
+    @Published var livePartialLang: String?
     /// Selected step-1 capture source (microphone by default).
     @Published var inputSource: LiveInputSource = .mic
     /// Shown in the live panel when system capture started but no sound was received (e.g. TCC denied).
@@ -180,7 +182,13 @@ final class AppModel: ObservableObject {
     }
 
     func lang(_ code: String) -> Lang? {
-        langs.first(where: { $0.code == code })
+        if code == "auto" { return .auto }
+        return langs.first(where: { $0.code == code })
+    }
+
+    /// Compact label for history rows: localized "auto", otherwise the raw code.
+    func langCodeLabel(_ code: String) -> String {
+        code == "auto" ? "Tự động" : code
     }
 
     func voice(_ id: String) -> VietVoice? {
@@ -195,9 +203,34 @@ final class AppModel: ObservableObject {
         status?.asr_common.first(where: { $0.id == id })?.installed ?? false
     }
 
+    /// Languages the installed TinyASR packs can recognise and the app can translate (mirrors Rust candidates).
+    func supportsAuto(_ pack: AsrPack) -> Bool {
+        pack.langs.contains { code in
+            !code.contains("-") && langs.contains(where: { $0.code == code })
+        }
+    }
+
+    var autoInstalledPacks: [AsrPack] {
+        packs.filter { packInstalled($0.id) && supportsAuto($0) }
+    }
+
+    var autoSourceAvailable: Bool { !autoInstalledPacks.isEmpty }
+
     /// Why live mic is unavailable (nil = available).
     var liveDisabledReason: String? {
         if liveActive { return nil }
+        if settings.source_lang == "auto" {
+            if !commonInstalled("asr-vad") {
+                return "Chưa tải Silero VAD (mở Models để tải)"
+            }
+            if !commonInstalled("asr-lid") {
+                return "Chưa tải TinyLID (nhận diện ngôn ngữ nói) (mở Models để tải)"
+            }
+            if !autoSourceAvailable {
+                return "Chưa tải gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch (mở Models để tải)"
+            }
+            return nil
+        }
         guard let src = lang(settings.source_lang) else { return "Chọn ngôn ngữ nguồn" }
         guard let pack = src.asr_pack else {
             return "TinyASR chưa có gói cho \(src.native) — hãy nhập văn bản hoặc chọn ngôn ngữ khác"
@@ -227,6 +260,9 @@ final class AppModel: ObservableObject {
     var ttsInstalled: Bool { status?.tts_ready ?? false }
 
     var srcPackInstalledForCurrent: Bool {
+        if settings.source_lang == "auto" {
+            return autoSourceAvailable && commonInstalled("asr-vad") && commonInstalled("asr-lid")
+        }
         guard let src = lang(settings.source_lang), let pack = src.asr_pack else { return false }
         return packInstalled(pack)
     }
@@ -372,9 +408,12 @@ final class AppModel: ObservableObject {
             if s.active {
                 liveActive = true
                 liveSessionId = s.session_id
+                livePartial = ""
+                livePartialLang = nil
                 if let err = startCapture(for: inputSource) {
                     liveActive = false
                     livePartial = ""
+                    livePartialLang = nil
                     systemAudioHint = nil
                     resetLevel()
                     mic.stop()
@@ -386,6 +425,7 @@ final class AppModel: ObservableObject {
                 liveActive = false
                 liveSessionId = nil
                 livePartial = ""
+                livePartialLang = nil
                 systemAudioHint = nil
                 resetLevel()
                 mic.stop()
@@ -398,6 +438,7 @@ final class AppModel: ObservableObject {
         case "live-update":
             if let u = try? decoder.decode(LiveUpdateEvent.self, from: payload) {
                 livePartial = u.partial
+                livePartialLang = u.partial.isEmpty ? nil : u.lang
             }
 
         default:
@@ -482,7 +523,10 @@ final class AppModel: ObservableObject {
 
     func setSourceLang(_ code: String) {
         update { s in
-            if code == s.target_lang { s.target_lang = s.source_lang }
+            if code != "auto" && code == s.target_lang {
+                let prev = s.source_lang
+                s.target_lang = (prev != "auto" && prev != code) ? prev : (code == "en" ? "vi" : "en")
+            }
             s.source_lang = code
         }
     }
@@ -495,6 +539,7 @@ final class AppModel: ObservableObject {
     }
 
     func swapLangs() {
+        guard settings.source_lang != "auto" else { return }
         update { s in
             let a = s.source_lang
             s.source_lang = s.target_lang

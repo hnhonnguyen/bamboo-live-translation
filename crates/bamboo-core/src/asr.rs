@@ -48,6 +48,49 @@ pub fn resolve_asr_lang(langs: &[String], wanted: &str) -> Option<String> {
         .cloned()
 }
 
+/// Languages the installed TinyASR packs can recognise *and* the app can translate:
+/// (language code as TinyLID/TinyASR know it, pack id). Deduplicated in registry order and skipping script
+/// variants (`zh-Hant`) that spoken LID cannot tell apart.
+pub fn installed_candidates(paths: &ModelPaths) -> Vec<(String, &'static str)> {
+    let mut out: Vec<(String, &'static str)> = Vec::new();
+    for p in crate::langs::ASR_PACKS {
+        if !paths.asr_pack_installed(p.id) {
+            continue;
+        }
+        for l in p.langs {
+            if l.contains('-') || crate::langs::lang(l).is_none() {
+                continue;
+            }
+            if !out.iter().any(|(c, _)| c == l) {
+                out.push((l.to_string(), p.id));
+            }
+        }
+    }
+    out
+}
+
+/// One stretched of speech heard by Silero VAD, with the language TinyLID picked for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetectedUtterance {
+    /// Sample range in the analysed 16 kHz audio.
+    pub start: usize,
+    pub end: usize,
+    /// App language code (one of `installed_candidates`).
+    pub lang: String,
+    /// TinyASR pack that recognises `lang`.
+    pub pack: String,
+}
+
+/// A transcribed block from automatic-language input (file / audio). Times are seconds in the original audio.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct AutoSegment {
+    pub text: String,
+    pub start: f32,
+    pub end: f32,
+    /// Language detected for the utterance this block came from.
+    pub lang: String,
+}
+
 pub struct AsrService {
     paths: ModelPaths,
     packs: Mutex<HashMap<String, Arc<Models>>>,
@@ -146,9 +189,8 @@ impl AsrService {
         Ok(blocks)
     }
 
-    /// Spoken language identification (tinylid) restricted to `candidates` (e.g. installed languages).
-    pub fn detect_language(&self, pcm16k: &[f32], candidates: &[&str]) -> Result<Option<(String, f32)>> {
-        let mut guard = self.lid.lock().unwrap();
+    /// Load the spoken-language-identification model (tinylid + Silero VAD) once.
+    fn load_lid(&self, guard: &mut Option<tinyasr::lid::Model>) -> Result<()> {
         if guard.is_none() {
             let vad = self.unpacked_file("silero_vad.onnx.gz", "silero_vad.onnx")?;
             let lid_path = self.unpacked_file("tinylid.bin.gz", "tinylid.bin")?;
@@ -157,8 +199,108 @@ impl AsrService {
             let _ = model.set_vad(&vad_bytes);
             *guard = Some(model);
         }
+        Ok(())
+    }
+
+    /// Spoken language identification (tinylid) restricted to `candidates` (e.g. installed languages).
+    pub fn detect_language(&self, pcm16k: &[f32], candidates: &[&str]) -> Result<Option<(String, f32)>> {
+        let mut guard = self.lid.lock().unwrap();
+        self.load_lid(&mut guard)?;
         let model = guard.as_ref().unwrap();
         Ok(model.detect(pcm16k, candidates).map(|(l, p)| (l, p)))
+    }
+
+    /// Stretches of speech in 16 kHz audio as Silero VAD hears them (sample ranges). Needs tinylid + VAD.
+    pub fn speech_ranges(&self, pcm16k: &[f32]) -> Result<Option<Vec<(usize, usize)>>> {
+        let mut guard = self.lid.lock().unwrap();
+        self.load_lid(&mut guard)?;
+        let model = guard.as_ref().unwrap();
+        Ok(model.speech_ranges(pcm16k))
+    }
+
+    /// Languages of the installed TinyASR packs (for automatic speech-language detection).
+    pub fn candidates(&self) -> Vec<(String, &'static str)> {
+        installed_candidates(&self.paths)
+    }
+
+    /// Raw Silero VAD ONNX bytes (for custom VAD segmentation in live auto mode).
+    pub fn vad_bytes(&self) -> Result<Vec<u8>> {
+        let vad = self.unpacked_file("silero_vad.onnx.gz", "silero_vad.onnx")?;
+        Ok(std::fs::read(&vad)?)
+    }
+
+    /// Split 16 kHz audio into speech utterances (Silero VAD) and detect the spoken language of each,
+    /// restricted to the installed TinyASR packs that cover translatable languages. Empty when no speech.
+    pub fn detect_utterances(&self, pcm16k: &[f32]) -> Result<Vec<DetectedUtterance>> {
+        let cands = self.candidates();
+        if cands.is_empty() {
+            return Err(anyhow!("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch"));
+        }
+        let names: Vec<&str> = cands.iter().map(|(l, _)| l.as_str()).collect();
+        let mut guard = self.lid.lock().unwrap();
+        self.load_lid(&mut guard)?;
+        let model = guard.as_ref().unwrap();
+        let ranges = model.speech_ranges(pcm16k).unwrap_or_default();
+        let mut out: Vec<DetectedUtterance> = Vec::new();
+        for (start, end) in ranges {
+            if end <= start {
+                continue;
+            }
+            // Small safety margin around the VAD range so word edges are not clipped; never cross into the
+            // neighbouring range's samples.
+            let pad = (0.08 * crate::audio::ASR_RATE as f32) as usize;
+            let s = start.saturating_sub(pad);
+            let e = (end + pad).min(pcm16k.len());
+            let Some((lang, _prob)) = model.detect(&pcm16k[s..e], &names) else { continue };
+            let Some((_, pack)) = cands.iter().find(|(l, _)| l == &lang) else { continue };
+            out.push(DetectedUtterance { start: s, end: e, lang, pack: pack.to_string() });
+        }
+        // Adjacent (padded) utterances with the same language are merged back into one transcription span.
+        let mut merged: Vec<DetectedUtterance> = Vec::new();
+        for u in out {
+            if let Some(last) = merged.last_mut() {
+                let gap = u.start.saturating_sub(last.end);
+                let max_gap = (0.35 * crate::audio::ASR_RATE as f32) as usize;
+                if last.lang == u.lang && last.pack == u.pack && gap <= max_gap {
+                    last.end = last.end.max(u.end);
+                    continue;
+                }
+            }
+            merged.push(u);
+        }
+        Ok(merged)
+    }
+
+    /// Transcribe audio with automatic per-utterance language detection (mixed-language files supported).
+    /// Calls `on_block` as each block is recognised and returns the full ordered list with times in seconds.
+    pub fn transcribe_auto(
+        &self,
+        pcm16k: &[f32],
+        mut on_block: impl FnMut(&AutoSegment),
+    ) -> Result<Vec<AutoSegment>> {
+        let utts = self.detect_utterances(pcm16k)?;
+        let rate = crate::audio::ASR_RATE as f32;
+        let mut all: Vec<AutoSegment> = Vec::new();
+        for u in utts {
+            let slice = &pcm16k[u.start..u.end];
+            if slice.is_empty() {
+                continue;
+            }
+            let offset_s = u.start as f32 / rate;
+            let mut local: Vec<AutoSegment> = Vec::new();
+            self.transcribe(&u.pack, &u.lang, slice, |seg| {
+                let block = AutoSegment {
+                    text: seg.text.clone(),
+                    start: seg.start + offset_s,
+                    end: seg.end + offset_s,
+                    lang: u.lang.clone(),
+                };
+                on_block(&block);
+                local.push(block);
+            })?;
+            all.extend(local);
+        }
+        Ok(all)
     }
 }
 
@@ -172,4 +314,32 @@ pub fn new_live_session<'m>(models: &'m Models, lang: &str, beam: usize) -> Resu
         opt.beam = beam;
     }
     Session::new(models, &code, opt).map_err(|e| anyhow!("TinyASR: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidates_only_cover_translatable_installed_packs() {
+        let dir = std::env::temp_dir().join(format!("bamboo-asr-test-{}", std::process::id()));
+        let root = dir.join("models");
+        let asr = root.join("asr");
+        std::fs::create_dir_all(&asr).unwrap();
+        for name in ["vi.tzf.gz", "zh.tzf.gz", "el.tzf.gz", "en-es-it-pt.tzf.gz"] {
+            std::fs::write(asr.join(name), b"x").unwrap();
+        }
+        let paths = ModelPaths::from_root(&root);
+        let cands = installed_candidates(&paths);
+        assert!(cands.contains(&("vi".to_string(), "vi")));
+        assert!(cands.contains(&("zh".to_string(), "zh")));
+        assert!(cands.contains(&("en".to_string(), "en-es-it-pt")));
+        assert!(cands.contains(&("es".to_string(), "en-es-it-pt")));
+        // Script variants and languages outside the translation registry are not candidates.
+        assert!(!cands.iter().any(|(l, _)| l == "zh-Hant" || l == "el"));
+        // Each candidate appears once, even when several packs contain the language.
+        let ens = cands.iter().filter(|(l, _)| l == "en").count();
+        assert_eq!(ens, 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

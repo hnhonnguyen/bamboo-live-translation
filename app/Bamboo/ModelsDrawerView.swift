@@ -132,12 +132,14 @@ struct ModelsDrawerView: View {
     // MARK: - ASR
 
     private var sortedPacks: [AsrPack] {
+        let auto = model.settings.source_lang == "auto"
         let srcPack = model.lang(model.settings.source_lang)?.asr_pack
         let tgtPack = model.lang(model.settings.target_lang)?.asr_pack
         return model.packs.sorted { a, b in
             func score(_ p: AsrPack) -> Int {
                 let installed = model.packInstalled(p.id) ? 0 : 2
-                let used = p.id == srcPack ? -2 : (p.id == tgtPack ? -1 : 0)
+                let usedAuto = auto && model.packInstalled(p.id) && model.supportsAuto(p) ? -2 : 0
+                let used = auto ? usedAuto : (p.id == srcPack ? -2 : (p.id == tgtPack ? -1 : 0))
                 return installed + used
             }
             let sa = score(a)
@@ -360,7 +362,8 @@ struct PackRowView: View {
         let installed = model.packInstalled(pack.id)
         let dl = model.downloads[id]
         let busy = dl?.state == "downloading"
-        let usedNow = pack.id == model.lang(model.settings.source_lang)?.asr_pack || pack.id == model.lang(model.settings.target_lang)?.asr_pack
+        let usedAuto = model.settings.source_lang == "auto" && installed && model.supportsAuto(pack)
+        let usedNow = usedAuto || pack.id == model.lang(model.settings.source_lang)?.asr_pack || pack.id == model.lang(model.settings.target_lang)?.asr_pack
         let pct: Double? = {
             guard let dl, dl.total_mb > 0 else { return nil }
             return min(1, max(0, dl.received_mb / dl.total_mb))

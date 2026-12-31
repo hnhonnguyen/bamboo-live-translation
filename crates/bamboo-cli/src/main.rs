@@ -42,6 +42,10 @@ enum Cmd {
         #[arg(long)] lang: String,
         #[arg(long)] detect: bool,
     },
+    /// Transcribe a file with automatic per-utterance language detection (VAD + TinyLID + TinyASR).
+    Auto {
+        wav: PathBuf,
+    },
     /// Translate text with Hy-MT2 (streaming to stdout).
     Mt {
         text: String,
@@ -151,6 +155,24 @@ fn main() -> Result<()> {
             }
             // silence sanity for callers
             pcm.clear();
+        }
+        Cmd::Auto { wav } => {
+            let asr = AsrService::new(data_models());
+            let pcm = load_pcm16k(&wav)?;
+            let dur = pcm.len() as f64 / ASR_RATE as f64;
+            println!("audio: {dur:.2}s  candidates: {:?}", asr.candidates());
+            let t0 = Instant::now();
+            let utts = asr.detect_utterances(&pcm)?;
+            println!("detect_utterances: {} in {:.0} ms", utts.len(), t0.elapsed().as_secs_f64() * 1000.0);
+            for u in &utts {
+                println!("  [{:5.2} → {:5.2}] {} ({})", u.start as f32 / ASR_RATE as f32, u.end as f32 / ASR_RATE as f32, u.lang, u.pack);
+            }
+            let t1 = Instant::now();
+            let blocks = asr.transcribe_auto(&pcm, |_b| {})?;
+            println!("transcribe_auto: {} blocks in {:.2}s", blocks.len(), t1.elapsed().as_secs_f64());
+            for b in &blocks {
+                println!("  [{:5.2} → {:5.2}] [{}] {}", b.start, b.end, b.lang, b.text);
+            }
         }
         Cmd::Mt { text, to, temp, max_tokens } => {
             let paths = data_models();

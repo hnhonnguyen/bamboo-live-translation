@@ -167,6 +167,10 @@ pub struct Job {
     pub source: String,
     pub source_label: String,
     pub src_lang: String,
+    /// Language detected for this job when the input language is automatic (`src_lang == "auto"`).
+    /// Live auto sessions set it per sentence; file auto sets it when the whole file is one language.
+    #[serde(default)]
+    pub detected_lang: Option<String>,
     pub tgt_lang: String,
     pub voice: String,
     pub asr: StepView,
@@ -446,7 +450,7 @@ fn load_settings(_paths: &ModelPaths) -> Settings {
 }
 
 pub fn sane_settings(mut s: Settings) -> Settings {
-    if bamboo_core::langs::lang(&s.source_lang).is_none() {
+    if s.source_lang != "auto" && bamboo_core::langs::lang(&s.source_lang).is_none() {
         s.source_lang = "vi".into();
     }
     if bamboo_core::langs::lang(&s.target_lang).is_none() {
@@ -471,4 +475,19 @@ fn load_history(_paths: &ModelPaths) -> Vec<Job> {
         .ok()
         .and_then(|s| serde_json::from_str::<Vec<Job>>(&s).ok())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_source_language_is_preserved() {
+        let s = sane_settings(Settings { source_lang: "auto".into(), target_lang: "en".into(), ..Default::default() });
+        assert_eq!(s.source_lang, "auto");
+        assert_eq!(s.target_lang, "en");
+        let s = sane_settings(Settings { source_lang: "auto".into(), target_lang: "auto".into(), ..Default::default() });
+        assert_eq!(s.source_lang, "auto");
+        assert_eq!(s.target_lang, "en");
+    }
 }

@@ -39,6 +39,7 @@ struct TopBarView: View {
                 caption: "NGUỒN",
                 current: model.lang(model.settings.source_lang),
                 suffix: { $0.asr_pack == nil ? " (chỉ văn bản)" : "" },
+                allowAuto: true,
                 disabled: model.liveActive || model.liveStarting,
                 onPick: { model.setSourceLang($0) }
             )
@@ -53,14 +54,15 @@ struct TopBarView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(PressableStyle())
-            .disabled(model.liveActive || model.liveStarting)
-            .opacity(model.liveActive || model.liveStarting ? 0.45 : 1)
-            .help("Đảo chiều dịch")
+            .disabled(model.liveActive || model.liveStarting || model.settings.source_lang == "auto")
+            .opacity(model.liveActive || model.liveStarting || model.settings.source_lang == "auto" ? 0.45 : 1)
+            .help(model.settings.source_lang == "auto" ? "Không đảo chiều khi NGUỒN đang Tự động" : "Đảo chiều dịch")
 
             LangPicker(
                 caption: "ĐÍCH",
                 current: model.lang(model.settings.target_lang),
                 suffix: { $0.tts == "System" ? " (giọng hệ thống)" : "" },
+                allowAuto: false,
                 disabled: model.liveActive || model.liveStarting,
                 onPick: { model.setTargetLang($0) }
             )
@@ -165,6 +167,7 @@ struct LangPicker: View {
     let caption: String
     let current: Lang?
     let suffix: (Lang) -> String
+    var allowAuto: Bool = false
     let disabled: Bool
     let onPick: (String) -> Void
     @StateObject private var open = StateBox(false)
@@ -196,7 +199,7 @@ struct LangPicker: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .popover(isPresented: $open.value, arrowEdge: .bottom) {
-            LangListPopover(currentCode: current?.code, suffix: suffix) { code in
+            LangListPopover(currentCode: current?.code, suffix: suffix, allowAuto: allowAuto) { code in
                 open.value = false
                 onPick(code)
             }
@@ -208,11 +211,48 @@ struct LangListPopover: View {
     @EnvironmentObject var model: AppModel
     let currentCode: String?
     let suffix: (Lang) -> String
+    var allowAuto: Bool = false
     let onPick: (String) -> Void
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 1) {
+                if allowAuto {
+                    Button {
+                        onPick("auto")
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "wand.and.stars")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(Palette.greenDeep)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Tự động")
+                                    .font(uiFont(13.5, .semibold))
+                                    .foregroundColor(Palette.ink)
+                                Text("Nhận diện ngôn ngữ theo từng câu — trộn nhiều thứ tiếng")
+                                    .font(uiFont(11))
+                                    .foregroundColor(Palette.ink3)
+                            }
+                            Spacer(minLength: 8)
+                            if currentCode == "auto" {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(Palette.green)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(currentCode == "auto" ? Palette.greenSoft.opacity(0.7) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider().padding(.vertical, 4)
+                }
                 ForEach(model.langs) { l in
                     Button {
                         onPick(l.code)

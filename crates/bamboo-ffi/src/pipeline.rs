@@ -387,6 +387,7 @@ fn make_job(state: &AppState, settings: &Settings, input_step: u8, source: &str,
         source: source.to_string(),
         source_label: source_label.to_string(),
         src_lang: settings.source_lang.clone(),
+        detected_lang: None,
         tgt_lang: settings.target_lang.clone(),
         voice: settings.voice.clone(),
         asr: StepView::skipped(),
@@ -410,6 +411,9 @@ pub fn transcribe_file(state: &Arc<AppState>, path: String) -> Result<String, St
         return Err(format!("Không tìm thấy tệp: {path}"));
     }
     let settings = state.settings_snapshot();
+    if settings.source_lang == "auto" {
+        return transcribe_file_auto(state, p, settings);
+    }
     let src = find_lang(&settings.source_lang).ok_or_else(|| "ngôn ngữ nguồn không hợp lệ".to_string())?;
     let pack = src
         .asr_pack
@@ -487,6 +491,95 @@ pub fn transcribe_file(state: &Arc<AppState>, path: String) -> Result<String, St
     Ok(id)
 }
 
+/// Audio file with automatic language detection per speech utterance (mixed-language files supported).
+fn transcribe_file_auto(state: &Arc<AppState>, p: PathBuf, settings: Settings) -> Result<String, String> {
+    if !state.paths.vad_gz().is_file() {
+        return Err("Chưa có Silero VAD (silero_vad.onnx.gz). Hãy tải trong mục Models.".into());
+    }
+    if !state.paths.lid_gz().is_file() {
+        return Err("Chưa có TinyLID (nhận diện ngôn ngữ nói). Hãy tải trong mục Models.".into());
+    }
+    if state.asr.candidates().is_empty() {
+        return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
+    }
+    let label = p.file_name().and_then(|s| s.to_str()).unwrap_or("audio").to_string();
+    let mut job = make_job(state, &settings, 1, "file", &label);
+    job.asr = StepView::running();
+    job.mt = StepView::pending();
+    job.tts = TtsView::pending();
+    job.original_audio_path = Some(p.display().to_string());
+    let id = job.id.clone();
+    state.insert_job(job);
+
+    let state2 = state.clone();
+    let id2 = id.clone();
+    spawn_named("bamboo-transcribe-auto", move || {
+        let pcm = match load_pcm16k(&p) {
+            Ok(v) => v,
+            Err(e) => {
+                fail_asr(&state2, &id2, err_str(e));
+                return;
+            }
+        };
+        if pcm.is_empty() {
+            fail_asr(&state2, &id2, "Tệp âm thanh rỗng hoặc không giải mã được".into());
+            return;
+        }
+        let asr = state2.asr.clone();
+        let mut full = String::new();
+        let mut prev_lang = String::new();
+        let mut cues: Vec<Cue> = Vec::new();
+        let mut langs: Vec<String> = Vec::new();
+        let res = {
+            let mut on_block = |b: &bamboo_core::asr::AutoSegment| {
+                let text = b.text.trim();
+                if text.is_empty() {
+                    return;
+                }
+                if !full.is_empty() {
+                    full.push(if b.lang != prev_lang { '\n' } else { ' ' });
+                }
+                full.push_str(text);
+                prev_lang = b.lang.clone();
+                if !langs.contains(&b.lang) {
+                    langs.push(b.lang.clone());
+                }
+                let s = b.start.max(0.0) as f64;
+                let e = (b.end.max(b.start) as f64).max(s + 0.4);
+                cues.push(Cue { start_ms: (s * 1000.0).round() as u64, end_ms: (e * 1000.0).round() as u64, text: b.text.clone() });
+                let text_now = full.clone();
+                state2.modify_job(&id2, |j| j.asr.text = text_now);
+            };
+            asr.transcribe_auto(&pcm, &mut on_block)
+        };
+        match res {
+            Ok(blocks) => {
+                if blocks.is_empty() || full.trim().is_empty() {
+                    state2.modify_job(&id2, |j| {
+                        j.asr.status = StepStatus::Done;
+                        j.asr.error = Some("Không nhận dạng được giọng nói trong tệp".into());
+                        j.mt = StepView::skipped();
+                        j.tts = TtsView::skipped();
+                    });
+                    return;
+                }
+                let detected = if langs.len() == 1 { Some(langs[0].clone()) } else { None };
+                state2.modify_job(&id2, |j| {
+                    j.asr.status = StepStatus::Done;
+                    j.asr.error = None;
+                    j.asr.text = full.trim().to_string();
+                    j.mt = StepView::pending();
+                    j.source_cues = cues;
+                    j.detected_lang = detected;
+                });
+                translate_job(&state2, &id2);
+            }
+            Err(e) => fail_asr(&state2, &id2, err_str(e)),
+        }
+    });
+    Ok(id)
+}
+
 fn fail_asr(state: &AppState, id: &str, msg: String) {
     state.modify_job(id, |j| {
         j.asr.status = StepStatus::Error;
@@ -534,7 +627,17 @@ pub fn run_text_target(state: &Arc<AppState>, text: String) -> Result<String, St
 }
 
 /// Called by the live capture thread whenever TinyASR commits a final sentence.
-pub fn on_live_commit(state: &Arc<AppState>, text: String, start_ms: u64, end_ms: u64, src_lang: &str, tgt_lang: &str, voice: &str) {
+/// `detected_lang` is Some when the session's input language is automatic ("auto").
+pub fn on_live_commit(
+    state: &Arc<AppState>,
+    text: String,
+    start_ms: u64,
+    end_ms: u64,
+    src_lang: &str,
+    detected_lang: Option<&str>,
+    tgt_lang: &str,
+    voice: &str,
+) {
     let text = text.trim().to_string();
     if text.is_empty() {
         return;
@@ -551,6 +654,7 @@ pub fn on_live_commit(state: &Arc<AppState>, text: String, start_ms: u64, end_ms
         source: source_kind,
         source_label,
         src_lang: src_lang.to_string(),
+        detected_lang: detected_lang.map(|s| s.to_string()),
         tgt_lang: tgt_lang.to_string(),
         voice: voice.to_string(),
         asr: StepView::done(text.clone()),

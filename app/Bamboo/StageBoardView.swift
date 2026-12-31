@@ -486,6 +486,7 @@ struct DialoguePaneView: View {
 
 /// One sentence pair: translation on top (the output), the original sentence below. Both stream as they arrive.
 struct DialogueRow: View {
+    @EnvironmentObject var model: AppModel
     let job: Job
     let index: Int
     let showIndex: Bool
@@ -587,6 +588,17 @@ struct DialogueRow: View {
                     .frame(minWidth: 16, alignment: .leading)
                     .padding(.top, 3)
             }
+            if let detected = job.detected_lang, !detected.isEmpty {
+                Text(model.lang(detected)?.native ?? detected)
+                    .font(uiFont(10, .semibold))
+                    .foregroundColor(Palette.greenDeep)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Palette.greenSoft)
+                    .clipShape(Capsule())
+                    .fixedSize()
+                    .padding(.top, 2)
+            }
             Text(text)
                 .font(serifFont(14.5))
                 .lineSpacing(3)
@@ -610,6 +622,15 @@ struct LiveDraftRow: View {
                     .font(uiFont(11.5, .bold))
                     .tracking(0.7)
                     .foregroundColor(Color(hex: 0xB23A2A))
+                if let code = model.livePartialLang, !model.livePartial.isEmpty {
+                    Text(model.lang(code)?.native ?? code)
+                        .font(uiFont(10, .semibold))
+                        .foregroundColor(Palette.greenDeep)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Palette.greenSoft)
+                        .clipShape(Capsule())
+                }
                 Spacer(minLength: 4)
                 LiveLevelMeter(meter: model.meter)
             }
