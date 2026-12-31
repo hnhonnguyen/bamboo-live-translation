@@ -23,15 +23,17 @@ Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device**
 
 ## Tính năng
 
-- **Nghe & Dịch trong một khung** — bản dịch ở trên, câu gốc ở dưới, cả hai stream realtime; câu mới append xuống cuối và tự cuộn.
-- **Nhiều nguồn nhập** — micro, âm thanh máy (toàn bộ hoặc từng ứng dụng), kéo thả tệp âm thanh (`wav/mp3/m4a/aac/flac/ogg/aiff`), hoặc gõ văn bản nguồn/đích.
-- **Tự động nhận diện ngôn ngữ theo từng câu** — Silero VAD + TinyLID chia câu và chọn gói TinyASR phù hợp; trộn nhiều thứ tiếng trong cùng phiên/tệp.
-- **38 ngôn ngữ Hy-MT2**, 38 gói TinyASR tải trong app; tiếng Việt/Anh đọc bằng VietTiny-TTS (24 giọng), ngôn ngữ khác dùng giọng macOS.
-- **Giảm độ trễ** — dịch nháp song song lúc đang nghe, tái sử dụng khi chốt câu; TTS stream từng câu vào hàng đợi phát, không cắt ngang câu đang đọc.
-- **Tốc độ đọc** 0.75×–2× áp dụng tức thì cho câu đang đọc và cả hàng đợi.
-- **Lịch sử & xuất** — mỗi phiên nghe là một mục với một WAV gốc + một WAV lồng tiếng; xuất audio/SRT, hỗ trợ **Realtime** và **Sync SRT**.
-- **3 giao diện** trong **Cài đặt → Giao diện**: Sáng, Tối, Trong suốt (cửa sổ kính thật, tự đồng bộ Sáng/Tối theo macOS).
-- **Quản lý model trong app** — tải có tiến độ, resume, chọn GGUF hoặc thả `.gguf` vào `models/mt/`.
+- **Dịch trực tiếp** từ micro, âm thanh máy hoặc tệp âm thanh.
+- **Nhập văn bản** để dịch hoặc đọc thành tiếng trực tiếp.
+- **38 ngôn ngữ** với giọng đọc tự nhiên cho tiếng Việt và tiếng Anh.
+- **Tự động nhận diện ngôn ngữ** theo từng câu — thoải mái trộn nhiều thứ tiếng trong một cuộc hội thoại.
+- **Bản dịch hiện ngay khi đang nói**, không phải chờ nói xong.
+- **Đọc thành tiếng liền mạch** theo hàng đợi, không cắt ngang câu đang đọc; tùy chỉnh tốc độ 0.75×–2×.
+- **Lịch sử theo phiên** — xem lại toàn bộ hội thoại và nghe lại bản lồng tiếng.
+- **Xuất audio và phụ đề SRT** — hỗ trợ cả bản realtime lẫn bản khớp mốc thời gian gốc (Sync SRT).
+- **3 giao diện**: Sáng, Tối và Trong suốt.
+- **Quản lý model ngay trong app** — tải, cập nhật và chọn model dễ dàng.
+- **Hoạt động hoàn toàn offline**, dữ liệu chỉ nằm trên máy của bạn.
 
 ## Cài đặt
 
