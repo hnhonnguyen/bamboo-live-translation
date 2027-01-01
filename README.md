@@ -61,6 +61,7 @@ brew uninstall --cask bamboo-live-translation
 ```
 
 > Bản phát hành DMG nằm ở repo tap công khai `hnhonnguyen/homebrew-bamboo`. Homebrew mới yêu cầu `brew trust` với tap bên thứ ba.
+> Cask cài app vào `/Applications` và tạo lệnh **`bamboo-mcp`** trong `$(brew --prefix)/bin` (thường `/opt/homebrew/bin/bamboo-mcp`) cho agent dùng qua MCP — xem mục **MCP server** bên dưới.
 
 ### Lần đầu mở app (Gatekeeper)
 
@@ -80,9 +81,9 @@ Sau khi mở, app sẽ xin quyền **Microphone** (khi bấm *Nói vào mic*) v�
 | Hạng mục | Yêu cầu / dung lượng |
 |---|---|
 | Hệ điều hành | macOS 14.2+ trên Apple Silicon (đã test M1 Pro 16 GB, macOS 26.7) |
-| Ứng dụng | ~25 MB DMG tải về · ~60 MB sau khi cài đặt (kèm model tách người nói ~7,6 MB) |
+| Ứng dụng | ~38 MB DMG tải về · ~91 MB sau khi cài đặt (kèm model tách người nói ~7,6 MB và `bamboo-mcp` ~31 MB) |
 | Model thiết yếu | ~1.2 GB tải về (Hy-MT2 1.8B Q4, TinyASR vi + en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 giọng) |
-| **Tổng dung lượng đĩa** | **~1.3 GB** (ứng dụng ~60 MB + model thiết yếu ~1.2 GB) |
+| **Tổng dung lượng đĩa** | **~1.3 GB** (ứng dụng ~91 MB + model thiết yếu ~1.2 GB) |
 | Gói ngôn ngữ TinyASR thêm | ~30–40 MB mỗi gói (~45–50 MB sau giải nén) |
 | RAM | ~1.5–2 GB khi dịch/đọc trực tiếp, ~0.4 GB khi nhàn rỗi; khuyến nghị 8 GB trở lên (thoải mái với 16 GB) |
 | CPU / GPU | Apple Silicon (M1 trở lên) · Metal |
@@ -149,9 +150,17 @@ cargo build --release -p bamboo-cli
 
 ## MCP server (`bamboo-mcp`)
 
-Bản cài Homebrew có kèm lệnh **`bamboo-mcp`** (MCP stdio server, JSON-RPC trên stdin/stdout). Server chạy độc lập, on-device, dùng chung thư mục model với app (`BAMBOO_DATA_DIR` hoặc `~/Library/Application Support/com.bamboo.livetranslation/models`), không cần app đang mở và không mở cổng mạng.
+Cask Homebrew cài kèm lệnh **`bamboo-mcp`** (thường `/opt/homebrew/bin/bamboo-mcp`): MCP server stdio dùng JSON-RPC trên stdin/stdout, chạy hoàn toàn on-device. Server chạy độc lập, dùng chung thư mục model với app (`BAMBOO_DATA_DIR` hoặc `~/Library/Application Support/com.bamboo.livetranslation/models`), không cần app đang mở và không mở cổng mạng.
 
-Cấu hình MCP client (Claude Desktop, Codex, OpenCode…):
+Kiểm tra nhanh:
+
+```bash
+which bamboo-mcp
+```
+
+Cấu hình MCP client:
+
+- **Claude Desktop / client dùng `mcpServers`**:
 
 ```json
 {
@@ -164,15 +173,40 @@ Cấu hình MCP client (Claude Desktop, Codex, OpenCode…):
 }
 ```
 
-Nếu chạy từ mã nguồn: `make mcp` → `./target/release/bamboo-mcp` (hoặc `/opt/homebrew/bin/bamboo-mcp` sau khi cài Homebrew).
+- **OpenCode** (`opencode.json`):
 
-| Tool | Chức năng |
-|---|---|
-| `bamboo_status` | Kiểm tra model đã tải, danh sách mã ngôn ngữ (38), giọng VietTiny và giọng `say` |
-| `bamboo_transcribe` | Nhận dạng tệp audio (WAV/MP3/M4A/FLAC/MP4…) bằng TinyASR, ngôn ngữ cố định hoặc `auto`; trả transcript + mốc thời gian |
-| `bamboo_translate` | Dịch văn bản sang 38 ngôn ngữ bằng Hy-MT2 (tự chia đoạn dài) |
-| `bamboo_synthesize` | Tạo WAV giọng đọc bằng VietTiny-TTS (vi/en) hoặc giọng `say` của macOS |
-| `bamboo_pipeline` | Trọn quy trình tệp: audio → transcript → dịch → WAV lồng tiếng |
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "bamboo": {
+      "type": "local",
+      "command": ["bamboo-mcp"],
+      "enabled": true
+    }
+  }
+}
+```
+
+- **Codex** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.bamboo]
+command = "bamboo-mcp"
+args = []
+```
+
+Chạy từ mã nguồn: `make mcp` → `./target/release/bamboo-mcp` (hoặc trỏ cấu hình MCP vào đường dẫn đó).
+
+| Tool | Tham số | Chức năng |
+|---|---|---|
+| `bamboo_status` | — | Kiểm tra model đã tải, 38 mã ngôn ngữ, giọng VietTiny và giọng `say` |
+| `bamboo_transcribe` | `path`, `language?` (`"auto"` mặc định) | Nhận dạng tệp audio (WAV/MP3/M4A/FLAC/MP4…) bằng TinyASR; trả `transcript` + `segments` kèm mốc ms |
+| `bamboo_translate` | `text`, `target_lang`, `temperature?`, `max_tokens?` | Dịch sang 38 ngôn ngữ bằng Hy-MT2; văn bản dài tự chia đoạn |
+| `bamboo_synthesize` | `text`, `out_path`, `language?` (mặc định `"vi"`), `voice?` (`"hai_dang"`) | Tạo WAV bằng VietTiny-TTS (vi/en) hoặc giọng `say` của macOS |
+| `bamboo_pipeline` | `path`, `out_path`, `target_lang`, `source_lang?` (`"auto"`), `voice?`, `temperature?`, `max_tokens?` | Trọn quy trình tệp: audio → transcript → dịch → WAV lồng tiếng |
+
+Kết quả mỗi tool là JSON trong `content[0].text`; lỗi thực thi trả `isError: true` kèm thông báo. Server giữ model trong bộ nhớ giữa các lần gọi (nạp một lần rồi tái sử dụng) trong suốt vòng đời tiến trình MCP.
 
 MCP server chỉ xử lý tệp/văn bản qua model on-device; không điều khiển UI hay thu mic/âm thanh hệ thống trực tiếp (dùng app cho phiên nghe live).
 

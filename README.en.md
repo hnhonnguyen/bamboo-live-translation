@@ -61,6 +61,7 @@ brew uninstall --cask bamboo-live-translation
 ```
 
 > DMG releases are hosted in the public tap repository `hnhonnguyen/homebrew-bamboo`. Recent Homebrew versions require `brew trust` for third-party taps.
+> The cask installs the app into `/Applications` and exposes the **`bamboo-mcp`** command in `$(brew --prefix)/bin` (usually `/opt/homebrew/bin/bamboo-mcp`) for agents via MCP — see the **MCP server** section below.
 
 ### First launch (Gatekeeper)
 
@@ -80,9 +81,9 @@ After launch, the app will request **Microphone** access (when you click *Speak 
 | Item | Requirement / size |
 |---|---|
 | Operating system | macOS 14.2+ on Apple Silicon (tested on M1 Pro 16 GB, macOS 26.7) |
-| App | ~25 MB DMG download · ~60 MB installed (includes the ~7.6 MB speaker diarization model) |
+| App | ~38 MB DMG download · ~91 MB installed (includes the ~7.6 MB speaker diarization model and the ~31 MB `bamboo-mcp` binary) |
 | Essential models | ~1.2 GB download (Hy-MT2 1.8B Q4, TinyASR vi + en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 voices) |
-| **Total disk space** | **~1.3 GB** (app ~60 MB + essential models ~1.2 GB) |
+| **Total disk space** | **~1.3 GB** (app ~91 MB + essential models ~1.2 GB) |
 | Additional TinyASR language packs | ~30–40 MB each (~45–50 MB unpacked) |
 | RAM | ~1.5–2 GB during live translation/text-to-speech, ~0.4 GB idle; 8 GB+ recommended (16 GB comfortable) |
 | CPU / GPU | Apple Silicon (M1 or newer) · Metal |
@@ -149,9 +150,17 @@ cargo build --release -p bamboo-cli
 
 ## MCP server (`bamboo-mcp`)
 
-The Homebrew install bundles a **`bamboo-mcp`** command (MCP stdio server, JSON-RPC over stdin/stdout). It runs standalone, fully on-device, shares the model directory with the app (`BAMBOO_DATA_DIR` or `~/Library/Application Support/com.bamboo.livetranslation/models`), needs no running app and opens no network port.
+The Homebrew cask bundles the **`bamboo-mcp`** command (usually `/opt/homebrew/bin/bamboo-mcp`): an MCP stdio server using JSON-RPC over stdin/stdout, running fully on-device. It runs standalone, shares the model directory with the app (`BAMBOO_DATA_DIR` or `~/Library/Application Support/com.bamboo.livetranslation/models`), needs no running app and opens no network port.
 
-MCP client configuration (Claude Desktop, Codex, OpenCode…):
+Quick check:
+
+```bash
+which bamboo-mcp
+```
+
+MCP client configuration:
+
+- **Claude Desktop / clients using `mcpServers`**:
 
 ```json
 {
@@ -164,15 +173,40 @@ MCP client configuration (Claude Desktop, Codex, OpenCode…):
 }
 ```
 
-From source: `make mcp` → `./target/release/bamboo-mcp` (or `/opt/homebrew/bin/bamboo-mcp` after installing the Homebrew cask).
+- **OpenCode** (`opencode.json`):
 
-| Tool | Purpose |
-|---|---|
-| `bamboo_status` | Check installed models, 38 supported language codes, VietTiny voices and macOS `say` voices |
-| `bamboo_transcribe` | Transcribe an audio file (WAV/MP3/M4A/FLAC/MP4…) with TinyASR, fixed language or `auto`; returns transcript + timestamps |
-| `bamboo_translate` | Translate text into 38 languages with Hy-MT2 (long text chunked automatically) |
-| `bamboo_synthesize` | Synthesize a WAV file with VietTiny-TTS (vi/en) or macOS `say` voices |
-| `bamboo_pipeline` | Full file pipeline: audio → transcript → translation → dubbed WAV |
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "bamboo": {
+      "type": "local",
+      "command": ["bamboo-mcp"],
+      "enabled": true
+    }
+  }
+}
+```
+
+- **Codex** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.bamboo]
+command = "bamboo-mcp"
+args = []
+```
+
+From source: `make mcp` → `./target/release/bamboo-mcp` (point the MCP config at that path).
+
+| Tool | Arguments | Purpose |
+|---|---|---|
+| `bamboo_status` | — | Check installed models, 38 language codes, VietTiny voices and macOS `say` voices |
+| `bamboo_transcribe` | `path`, `language?` (default `"auto"`) | Transcribe an audio file (WAV/MP3/M4A/FLAC/MP4…) with TinyASR; returns `transcript` + `segments` with ms timestamps |
+| `bamboo_translate` | `text`, `target_lang`, `temperature?`, `max_tokens?` | Translate text into 38 languages with Hy-MT2 (long text chunked automatically) |
+| `bamboo_synthesize` | `text`, `out_path`, `language?` (default `"vi"`), `voice?` (`"hai_dang"`) | Synthesize a WAV file with VietTiny-TTS (vi/en) or macOS `say` voices |
+| `bamboo_pipeline` | `path`, `out_path`, `target_lang`, `source_lang?` (`"auto"`), `voice?`, `temperature?`, `max_tokens?` | Full file pipeline: audio → transcript → translation → dubbed WAV |
+
+Each tool returns JSON in `content[0].text`; execution errors return `isError: true` with a message. The server keeps loaded models in memory across tool calls (loaded once, reused) for the lifetime of the MCP process.
 
 The MCP server handles files/text through the on-device models only; it does not control the UI or capture microphone/system audio directly (use the app for live listening sessions).
 
