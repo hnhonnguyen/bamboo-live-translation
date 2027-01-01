@@ -30,20 +30,6 @@ final class MicCapture {
         AVCaptureDevice.authorizationStatus(for: .audio) == .denied || AVCaptureDevice.authorizationStatus(for: .audio) == .restricted
     }
 
-    static var permissionNotDetermined: Bool {
-        AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
-    }
-
-    static var permissionStatusLabel: String {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: return "authorized"
-        case .denied: return "denied"
-        case .restricted: return "restricted"
-        case .notDetermined: return "not_determined"
-        @unknown default: return "unknown"
-        }
-    }
-
     func start() throws {
         guard !running else { return }
         let input = engine.inputNode

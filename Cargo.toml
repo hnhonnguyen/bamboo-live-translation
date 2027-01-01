@@ -10,7 +10,7 @@ members = [
 exclude = ["vendor/viettiny/examples"]
 
 [workspace.package]
-version = "0.6.29"
+version = "0.6.28"
 edition = "2021"
 license = "MIT"
 authors = ["Bamboo Live Translation"]

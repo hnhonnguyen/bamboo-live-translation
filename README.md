@@ -111,7 +111,7 @@ App bundle được link **tĩnh** (`libbamboo_ffi.a`), không phụ thuộc th�
 | `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, xuất tệp, tách người nói CoreML (`SpeakerDiarizer.swift`) |
 | `crates/bamboo-core/` | Engine thuần Rust: ASR, MT, TTS, audio, ngôn ngữ, model paths |
 | `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
-| `crates/bamboo-cli/` | CLI phát triển: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto`, `app` (bridge UI cho agent) |
+| `crates/bamboo-cli/` | CLI phát triển: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
 | `vendor/tinyasr/`, `vendor/viettiny/` | TinyASR và VietTiny-TTS (Apache-2.0, port Rust) |
 | `scripts/` | Build app/DMG, fetch models, tạo icon, release Homebrew |
 
@@ -126,7 +126,6 @@ App bundle được link **tĩnh** (`libbamboo_ffi.a`), không phụ thuộc th�
 | `…/audio/session-<id>-tts.wav` | TTS gộp cả phiên nghe (24 kHz) |
 | `…/models/` | Hy-MT2 GGUF, gói TinyASR + VAD/TinyPar/TinyLID, VietTiny-TTS |
 | `…/logs/latency.log` | Log chẩn đoán latency (audio vào → nhận dạng → dịch → TTS → phát), tự xoay vòng 5 MB |
-| `…/bridge.sock` | Unix socket JSON-lines điều khiển app đang chạy cho agent (chỉ user hiện tại) |
 
 Đặt `BAMBOO_DATA_DIR` để dùng thư mục dữ liệu khác khi test.
 
@@ -146,26 +145,6 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli mt --to vi "Hello, how are you?"
 ./target/release/bamboo-cli pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
 ```
-
-### Cầu nối UI cho agent (`bridge.sock`)
-
-App tự mở một Unix socket chỉ dành cho user hiện tại tại `…/bridge.sock` (đổi bằng `BAMBOO_BRIDGE_SOCKET`, tắt bằng `BAMBOO_BRIDGE_DISABLE=1`). Giao thức **JSON Lines**: gửi `{"id":1,"cmd":"..."}` → nhận `{"id":1,"ok":true,"data":...}`; lệnh `subscribe` chuyển kết nối sang NDJSON sự kiện (`snapshot`, rồi `live-state`, `live-update`, `live-preview`, `job-update`, `job-remove`, `session-finalize`, `settings`, `toast`...). Cầu nối thao tác trực tiếp trên app đang chạy (cập nhật UI, phiên live, Lịch sử), không mở cổng mạng.
-
-Lệnh: `ping`, `status`, `sources`, `set_source`, `start`, `stop`, `new_session`, `settings`, `update_settings`, `history`, `job`, `submit_file`, `submit_text`, `stop_playback`, `delete_job`, `delete_session`, `clear_history`, `subscribe` / `unsubscribe`.
-
-```bash
-cargo build --release -p bamboo-cli
-./target/release/bamboo-cli app status
-./target/release/bamboo-cli app set-source system          # hoặc mic, app:<tên app>, bundle id
-./target/release/bamboo-cli app update-settings --patch '{"source_lang":"en","target_lang":"vi"}'
-./target/release/bamboo-cli app start                     # hoặc --source system
-./target/release/bamboo-cli app watch --events live-state,live-update,live-preview,job-update,session-finalize
-./target/release/bamboo-cli app stop
-./target/release/bamboo-cli app submit-file /duong/dan/audio.wav
-./target/release/bamboo-cli app history --limit 10
-```
-
-Có thể gửi JSON trực tiếp vào socket, hoặc dùng `--socket` (đặt trước `app`) / `BAMBOO_BRIDGE_SOCKET`. Quyền Microphone và System Audio Recording vẫn do macOS cấp cho app; cầu nối không vượt quyền đó.
 
 ## Model & giấy phép
 
