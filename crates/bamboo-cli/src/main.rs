@@ -19,6 +19,9 @@ use std::time::Instant;
 #[derive(Parser)]
 #[command(name = "bamboo-cli", about = "Bamboo Live Translation engine playground")]
 struct Cli {
+    /// Bridge socket path for `app` commands (default: <data_dir>/bridge.sock or BAMBOO_BRIDGE_SOCKET)
+    #[arg(long, global = true)]
+    socket: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -73,9 +76,6 @@ enum Cmd {
     },
     /// Control the running Bamboo app UI through its local bridge (Unix socket, JSON output).
     App {
-        /// Bridge socket path (default: <data_dir>/bridge.sock or BAMBOO_BRIDGE_SOCKET)
-        #[arg(long)]
-        socket: Option<PathBuf>,
         #[command(subcommand)]
         cmd: AppCmd,
     },
@@ -168,6 +168,7 @@ fn data_models() -> ModelPaths {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let socket_override = cli.socket.clone();
     match cli.cmd {
         Cmd::Models => {
             let st = model_status(&data_models());
@@ -395,8 +396,8 @@ fn main() -> Result<()> {
             // Also keep the 16k source in the out dir for quick ASR retests
             let _ = resample(&pcm, ASR_RATE, ASR_RATE);
         }
-        Cmd::App { socket, cmd } => {
-            run_app_bridge(socket.as_deref(), &cmd)?;
+        Cmd::App { cmd } => {
+            run_app_bridge(socket_override.as_deref(), &cmd)?;
         }
     }
     Ok(())
