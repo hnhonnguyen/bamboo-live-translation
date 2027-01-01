@@ -104,10 +104,18 @@ struct PreviewInner {
     open: bool,
     session_gen: u64,
     partial: String,
+    /// When the partial transcript last changed (used to debounce draft translations).
+    last_partial_at: Instant,
     in_flight: Option<PreviewInFlight>,
     last_attempt_norm: String,
     last: Option<PreviewDone>,
 }
+
+/// Minimum quiet time after a partial update before starting a draft translation.
+/// Avoids translating every intermediate ASR partial while the speaker is still talking.
+const PREVIEW_SETTLE: Duration = Duration::from_millis(180);
+/// Minimum time between two draft translation starts (caps CPU/GPU work during long speech).
+const PREVIEW_MIN_INTERVAL: Duration = Duration::from_millis(600);
 
 /// Shared state between the live capture thread (which feeds partial transcripts and commits) and
 /// the draft-translation worker (which translates the utterance while the speaker is still talking).
@@ -123,6 +131,7 @@ impl PreviewHub {
                 open: false,
                 session_gen: 0,
                 partial: String::new(),
+                last_partial_at: Instant::now(),
                 in_flight: None,
                 last_attempt_norm: String::new(),
                 last: None,
@@ -137,6 +146,7 @@ impl PreviewHub {
         let gen = inner.session_gen;
         inner.open = true;
         inner.partial.clear();
+        inner.last_partial_at = Instant::now();
         inner.in_flight = None;
         inner.last_attempt_norm.clear();
         inner.last = None;
@@ -164,28 +174,18 @@ impl PreviewHub {
     }
 
     /// New partial transcript for the current utterance (empty clears the draft).
-    /// Cancels an in-flight draft translation whose source no longer matches, so the latest
-    /// partial starts translating immediately instead of waiting behind stale work.
+    /// Does not cancel an in-flight draft translation: the worker finishes it, then waits for the
+    /// debounce/interval threshold before starting another one for the latest partial.
     pub fn set_partial(&self, text: &str) {
         let text = text.trim().to_string();
-        let norm = norm_match_text(&text);
         let mut inner = self.inner.lock().unwrap();
         if text.is_empty() {
             inner.partial.clear();
             inner.last_attempt_norm.clear();
-            if let Some(f) = &inner.in_flight {
-                if !f.cancel.load(Ordering::Relaxed) {
-                    f.cancel.store(true, Ordering::Relaxed);
-                }
-            }
         } else {
             inner.partial = text;
-            if let Some(f) = &inner.in_flight {
-                if !f.cancel.load(Ordering::Relaxed) && f.norm != norm {
-                    f.cancel.store(true, Ordering::Relaxed);
-                }
-            }
         }
+        inner.last_partial_at = Instant::now();
         self.cv.notify_all();
     }
 
@@ -330,8 +330,9 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
         let mut slot = state.mt.lock().unwrap();
         let _ = ensure_mt_loaded(&mut slot, &path);
     }
+    let mut last_started: Option<Instant> = None;
     loop {
-        // Wait until there is an untranslated draft and no final translation is ahead of us.
+        // Wait until there is an untranslated draft, it has settled, and the cooldown has elapsed.
         let source = {
             let mut inner = state.preview.inner.lock().unwrap();
             loop {
@@ -353,6 +354,29 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
                     inner = state.preview.cv.wait(inner).unwrap();
                     continue;
                 }
+                let now = Instant::now();
+                let since_partial = now
+                    .checked_duration_since(inner.last_partial_at)
+                    .unwrap_or_default();
+                let since_start = last_started
+                    .and_then(|t| now.checked_duration_since(t))
+                    .unwrap_or(Duration::from_secs(3600));
+                let mut wait = Duration::ZERO;
+                if since_partial < PREVIEW_SETTLE {
+                    wait = wait.max(PREVIEW_SETTLE - since_partial);
+                }
+                if since_start < PREVIEW_MIN_INTERVAL {
+                    wait = wait.max(PREVIEW_MIN_INTERVAL - since_start);
+                }
+                if !wait.is_zero() {
+                    let (guard, _) = state
+                        .preview
+                        .cv
+                        .wait_timeout(inner, wait.min(Duration::from_millis(100)))
+                        .unwrap();
+                    inner = guard;
+                    continue;
+                }
                 let target = state.settings_snapshot().target_lang;
                 let cancel = Arc::new(AtomicBool::new(false));
                 inner.in_flight = Some(PreviewInFlight {
@@ -361,6 +385,7 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
                     text: String::new(),
                     cancel,
                 });
+                last_started = Some(Instant::now());
                 break src;
             }
         };
@@ -384,10 +409,14 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
                         } else {
                             full
                         };
-                        let still_current = norm_match_text(&inner.partial) == norm;
+                        let partial_norm = norm_match_text(&inner.partial);
+                        let still_current = partial_norm == norm;
+                        let partial_active = !partial_norm.is_empty();
                         if !text.trim().is_empty() {
                             inner.last = Some(PreviewDone { norm: norm.clone(), target: target.clone(), text: text.clone() });
-                            if still_current {
+                            // Show the finished draft even if the partial advanced slightly: the work is
+                            // already done, and the next draft will refresh it after the throttle interval.
+                            if still_current || partial_active {
                                 final_view = Some((source.clone(), text, "done", None));
                             }
                         } else if still_current {
@@ -698,6 +727,9 @@ fn ms_of_samples(n: usize) -> u64 {
 /// Live-session TTS: synthesize sentence by sentence, append each to the one growing session WAV and
 /// emit a job update with the new cue as soon as it is ready (Swift queues playback per cue).
 fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str, voice: &str, sid: &str) {
+    let speaker = state.job(job_id).and_then(|j| j.speaker);
+    let settings = state.settings_snapshot();
+    let (live_voice, say_index) = resolve_live_voice(voice, speaker, tgt, &settings);
     let wav_path = state.paths.audio_dir().join(format!("session-{sid}-tts.wav"));
     let wav_path_s = wav_path.display().to_string();
     let sentences = split_sentences(text);
@@ -707,7 +739,14 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
     let mut job_samples: usize = 0;
     let mut last_total_ms: u64 = 0;
     for sentence in sentences {
-        let (pcm, eng, vn) = match synthesize_blocking(state, &sentence, tgt, voice, 0) {
+        let synth = synthesize_blocking(state, &sentence, tgt, &live_voice, say_index).or_else(|e| {
+            if live_voice != voice || say_index > 0 {
+                synthesize_blocking(state, &sentence, tgt, voice, 0).map_err(|_| e)
+            } else {
+                Err(e)
+            }
+        });
+        let (pcm, eng, vn) = match synth {
             Ok(v) => v,
             Err(e) => {
                 state.modify_job(job_id, |j| {
@@ -1313,6 +1352,61 @@ fn host_diarize(state: &AppState, wav: &Path, cues: &[Cue]) -> Option<Vec<u32>> 
     Some(resp.speakers)
 }
 
+/// Assign a live sentence to Speaker 1/2 using the host CoreML online diarizer.
+/// `utterance` is the utterance PCM (16 kHz) starting at `utterance_offset_ms` on the session timeline.
+pub fn live_speaker_for(
+    state: &AppState,
+    session_id: &str,
+    utterance: &[f32],
+    utterance_offset_ms: u64,
+    start_ms: u64,
+    end_ms: u64,
+) -> Option<u32> {
+    let hook = (*state.live_diarizer.lock().unwrap())?;
+    let len = utterance.len();
+    if len == 0 || session_id.is_empty() {
+        return None;
+    }
+    let sr = 16_000i64;
+    let base = utterance_offset_ms as i64;
+    let rel = |ms: u64| -> i64 { ((ms as i64 - base) * sr / 1000).max(0) };
+    let pad = 1_280usize; // 80 ms of context on each side
+    let mut s = (rel(start_ms) as usize).min(len).saturating_sub(pad);
+    let mut e = (rel(end_ms) as usize).saturating_add(pad).min(len);
+    if e <= s {
+        return None;
+    }
+    // Very short fragments: fall back to the whole utterance so there is enough speech to embed.
+    if e - s < 1_600 {
+        s = 0;
+        e = len;
+    }
+    let sid = std::ffi::CString::new(session_id).ok()?;
+    let spk = (hook.callback)(sid.as_ptr(), utterance[s..e].as_ptr(), e - s, hook.userdata as *mut std::ffi::c_void);
+    if spk > 0 {
+        Some(spk as u32)
+    } else {
+        None
+    }
+}
+
+/// Voice id and (for macOS say) voice index for a live sentence based on its online speaker id.
+fn resolve_live_voice(base_voice: &str, speaker: Option<u32>, tgt_lang: &str, settings: &Settings) -> (String, usize) {
+    let is_viettiny = find_lang(tgt_lang).map(|l| l.tts == TtsBackend::VietTiny).unwrap_or(false);
+    if is_viettiny {
+        if settings.tts_multi_voice && speaker.unwrap_or(1) >= 2 {
+            return (resolved_speaker_voice(base_voice, speaker, true, settings), 0);
+        }
+        return (base_voice.to_string(), 0);
+    }
+    let idx = if settings.tts_multi_voice {
+        speaker.unwrap_or(1).saturating_sub(1) as usize
+    } else {
+        0
+    };
+    (base_voice.to_string(), idx)
+}
+
 struct FinalGroup {
     source_cues: Vec<Cue>,
     mt_text: String,
@@ -1676,6 +1770,7 @@ pub fn on_live_commit(
     detected_lang: Option<&str>,
     tgt_lang: &str,
     voice: &str,
+    speaker: Option<u32>,
 ) {
     let text = text.trim().to_string();
     state.preview.on_commit(&text);
@@ -1705,13 +1800,13 @@ pub fn on_live_commit(
         audio_path: None,
         session_id,
         // Word times from TinyASR (seconds since session start) → source-language SRT cue.
-        source_cues: vec![Cue { speaker: None, start_ms, end_ms: end_ms.max(start_ms + 1), text }],
+        source_cues: vec![Cue { speaker, start_ms, end_ms: end_ms.max(start_ms + 1), text }],
         tts_cues: Vec::new(),
         original_audio_path,
         session_audio_path: None,
         session_audio_ms: None,
         finalized: false,
-        speaker: None,
+        speaker,
     };
     let id = job.id.clone();
     state.insert_job(job);

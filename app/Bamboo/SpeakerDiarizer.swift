@@ -2,17 +2,24 @@ import AVFoundation
 import CoreML
 import Foundation
 
-/// On-device speaker diarization for finalized live sessions.
+/// On-device speaker diarization for live sessions (realtime and finalize pass).
 ///
 /// Uses the bundled WeSpeaker V2 CoreML model (pyannote / WeSpeaker, CC-BY-4.0, converted by
 /// Fluid Inference) to compute one 256-d speaker embedding per ASR sentence, then clusters the
-/// sentences with average-linkage agglomerative clustering into at most 2 speakers. No network access is used.
+/// sentences into at most 2 speakers. Live sessions assign each committed sentence online; the
+/// finalize pass clusters the full recording again. No network access is used.
 final class SpeakerDiarizer {
     static let shared = SpeakerDiarizer()
+
+    private struct LiveSpeakerState {
+        var centroids: [[Float]] = []
+        var weights: [Float] = []
+    }
 
     private let lock = NSLock()
     private var model: MLModel?
     private var modelLoadFailed = false
+    private var liveStates: [String: LiveSpeakerState] = [:]
 
     private let sampleRate = 16_000
     private let windowSamples = 160_000
@@ -76,6 +83,59 @@ final class SpeakerDiarizer {
         return text
     }
 
+    /// Preload/compile the CoreML model and run one dummy prediction in the background.
+    func warmup() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let model = ensureModel() else { return }
+        _ = embedWindow([Float](repeating: 0, count: 2048), model: model)
+    }
+
+    /// Online speaker assignment for one live sentence (raw 16 kHz mono PCM). Returns 1 or 2,
+    /// keeping at most 2 speaker centroids per session. Returns 0 if the model/audio is unusable.
+    func assignSpeaker(sessionId: String, samples: UnsafeBufferPointer<Float>) -> Int {
+        guard samples.count > 0 else { return 0 }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let model = ensureModel() else { return 0 }
+        let audio = Array(samples)
+        guard let emb = embedding(samples: audio, model: model) else { return 0 }
+        if liveStates.count > 32 { liveStates.removeAll() }
+        var state = liveStates[sessionId] ?? LiveSpeakerState()
+        if state.centroids.isEmpty {
+            state.centroids = [emb]
+            state.weights = [1]
+            liveStates[sessionId] = state
+            return 1
+        }
+        var best = 0
+        var bestSim: Float = -2
+        for (i, c) in state.centroids.enumerated() {
+            var dot: Float = 0
+            for k in 0..<min(c.count, emb.count) { dot += c[k] * emb[k] }
+            if dot > bestSim {
+                bestSim = dot
+                best = i
+            }
+        }
+        if bestSim >= mergeThreshold || state.centroids.count >= maxSpeakers {
+            let wOld = state.weights[best]
+            let wNew = wOld + 1
+            var sum = [Float](repeating: 0, count: embeddingDim)
+            for k in 0..<embeddingDim {
+                sum[k] = (state.centroids[best][k] * wOld + emb[k]) / wNew
+            }
+            if let norm = normalize(sum) { state.centroids[best] = norm }
+            state.weights[best] = wNew
+            liveStates[sessionId] = state
+            return best + 1
+        }
+        state.centroids.append(emb)
+        state.weights.append(1)
+        liveStates[sessionId] = state
+        return state.centroids.count
+    }
+
     // MARK: - Model
 
     private func ensureModel() -> MLModel? {
@@ -122,25 +182,29 @@ final class SpeakerDiarizer {
 
     // MARK: - Embeddings
 
-    private func embedding(samples: [Float], start: Int, end: Int, model: MLModel) -> [Float]? {
-        let len = end - start
+    private func embedding(samples: [Float], model: MLModel) -> [Float]? {
+        let len = samples.count
         guard len > 0 else { return nil }
         if len <= windowSamples {
-            return embedWindow(Array(samples[start..<end]), model: model)
+            return embedWindow(samples, model: model)
         }
         // Long sentence (>10 s): average normalized embeddings of up to three 10 s windows.
         let offsets = [0, (len - windowSamples) / 2, len - windowSamples]
         var sum = [Float](repeating: 0, count: embeddingDim)
         var count = 0
         for off in offsets {
-            let s = start + off
-            if let v = embedWindow(Array(samples[s..<(s + windowSamples)]), model: model) {
+            if let v = embedWindow(Array(samples[off..<(off + windowSamples)]), model: model) {
                 for i in 0..<embeddingDim { sum[i] += v[i] }
                 count += 1
             }
         }
         guard count > 0 else { return nil }
         return normalize(sum)
+    }
+
+    private func embedding(samples: [Float], start: Int, end: Int, model: MLModel) -> [Float]? {
+        guard start >= 0, end > start, end <= samples.count else { return nil }
+        return embedding(samples: Array(samples[start..<end]), model: model)
     }
 
     private func embedWindow(_ slice: [Float], model: MLModel) -> [Float]? {

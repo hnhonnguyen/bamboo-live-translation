@@ -464,6 +464,9 @@ impl AutoLive {
         job_src: &str,
         detected: Option<&str>,
         offset_s: f64,
+        utterance: &[f32],
+        offset_ms: u64,
+        session_id: Option<&str>,
     ) -> bool {
         let mut any = false;
         for words in commits {
@@ -479,8 +482,20 @@ impl AutoLive {
             if end_ms <= start_ms {
                 end_ms = start_ms + 400;
             }
+            let speaker = session_id
+                .and_then(|sid| pipeline::live_speaker_for(&self.state, sid, utterance, offset_ms, start_ms, end_ms));
             any = true;
-            pipeline::on_live_commit(&self.state, text, start_ms, end_ms, job_src, detected, &self.tgt_code, &self.voice);
+            pipeline::on_live_commit(
+                &self.state,
+                text,
+                start_ms,
+                end_ms,
+                job_src,
+                detected,
+                &self.tgt_code,
+                &self.voice,
+                speaker,
+            );
         }
         any
     }
@@ -523,10 +538,20 @@ impl AutoLive {
             return;
         };
         let offset_s = seg.start_sample as f64 / ASR_RATE as f64;
+        let offset_ms = (offset_s * 1000.0).round() as u64;
+        let session_id = self.state.live_session_id.lock().unwrap().clone();
         let mut emitted = false;
         if let Some((stream_lang, _, Some(res))) = &stream_result {
             if res.error.is_none() && stream_lang == &chosen_lang {
-                emitted = self.emit_commits(&res.commits, &job_src, detected.as_deref(), offset_s);
+                emitted = self.emit_commits(
+                    &res.commits,
+                    &job_src,
+                    detected.as_deref(),
+                    offset_s,
+                    &seg.buf,
+                    offset_ms,
+                    session_id.as_deref(),
+                );
             }
         }
         if !emitted {
@@ -547,6 +572,9 @@ impl AutoLive {
                             if end_ms <= start_ms {
                                 end_ms = start_ms + 400;
                             }
+                            let speaker = session_id.as_deref().and_then(|sid| {
+                                pipeline::live_speaker_for(&self.state, sid, &seg.buf, offset_ms, start_ms, end_ms)
+                            });
                             pipeline::on_live_commit(
                                 &self.state,
                                 text,
@@ -556,6 +584,7 @@ impl AutoLive {
                                 detected.as_deref(),
                                 &self.tgt_code,
                                 &self.voice,
+                                speaker,
                             );
                         }
                     }

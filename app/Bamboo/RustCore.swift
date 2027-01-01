@@ -24,6 +24,12 @@ final class RustCore {
                 let cues = String(cString: cuesPtr)
                 return core.diarize(wavPath: wav, cuesJson: cues)
             }, userdata)
+            bamboo_set_live_diarizer(handle, { sidPtr, pcmPtr, count, userdata in
+                guard let sidPtr, let pcmPtr, let userdata, count > 0 else { return 0 }
+                let core = Unmanaged<RustCore>.fromOpaque(userdata).takeUnretainedValue()
+                let sid = String(cString: sidPtr)
+                return core.assignLiveSpeaker(sessionId: sid, pcm: pcmPtr, count: count)
+            }, userdata)
         }
     }
 
@@ -31,6 +37,12 @@ final class RustCore {
     private func diarize(wavPath: String, cuesJson: String) -> UnsafeMutablePointer<CChar>? {
         guard let json = SpeakerDiarizer.shared.diarize(wavPath: wavPath, cuesJson: cuesJson) else { return nil }
         return strdup(json)
+    }
+
+    /// Called by the Rust live thread for each committed sentence (raw 16 kHz mono PCM).
+    private func assignLiveSpeaker(sessionId: String, pcm: UnsafePointer<Float>, count: Int) -> Int32 {
+        let buf = UnsafeBufferPointer(start: pcm, count: count)
+        return Int32(SpeakerDiarizer.shared.assignSpeaker(sessionId: sessionId, samples: buf))
     }
 
     deinit {

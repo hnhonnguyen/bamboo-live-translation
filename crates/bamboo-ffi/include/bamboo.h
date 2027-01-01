@@ -25,11 +25,15 @@ typedef void (*bamboo_event_fn)(const char *event_json, void *userdata);
  * {"speakers":[...]} (one 1-based speaker per cue), or NULL if unavailable.
  * Rust frees the returned pointer with free(). Called on a background thread. */
 typedef char *(*bamboo_diarize_fn)(const char *wav_path, const char *cues_json, void *userdata);
+/* Online speaker assignment for a live sentence: returns 1 or 2 (1-based), or <= 0 if unavailable. */
+typedef int32_t (*bamboo_live_speaker_fn)(const char *session_id, const float *pcm16k, size_t n, void *userdata);
 
 /* Creates the app state (loads settings + history from disk, spawns nothing heavy). */
 Bamboo *bamboo_new(bamboo_event_fn callback, void *userdata);
 /* Registers the optional host diarizer used by the live-session finalize pass. */
 void bamboo_set_diarizer(Bamboo *b, bamboo_diarize_fn callback, void *userdata);
+/* Registers the optional host online diarizer used while a live session is running. */
+void bamboo_set_live_diarizer(Bamboo *b, bamboo_live_speaker_fn callback, void *userdata);
 void bamboo_free(Bamboo *b);
 void bamboo_string_free(char *s);
 

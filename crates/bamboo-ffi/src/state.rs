@@ -238,6 +238,16 @@ pub struct DiarizeHook {
 unsafe impl Send for DiarizeHook {}
 unsafe impl Sync for DiarizeHook {}
 
+/// Host-provided online speaker assignment callback for live sentences (raw 16 kHz PCM).
+#[derive(Clone, Copy)]
+pub struct LiveDiarizerHook {
+    pub callback: extern "C" fn(*const c_char, *const f32, usize, *mut c_void) -> i32,
+    pub userdata: usize,
+}
+
+unsafe impl Send for LiveDiarizerHook {}
+unsafe impl Sync for LiveDiarizerHook {}
+
 pub struct MtSlot {
     pub path: Option<PathBuf>,
     pub engine: Option<Arc<MtEngine>>,
@@ -276,6 +286,8 @@ pub struct AppState {
     pub say_voices: Mutex<Vec<SayVoiceInfo>>,
     /// Optional host callback used by the finalize pass to label speakers (CoreML in Swift).
     pub diarizer: Mutex<Option<DiarizeHook>>,
+    /// Optional host callback used live to assign a speaker to each committed sentence.
+    pub live_diarizer: Mutex<Option<LiveDiarizerHook>>,
     save_lock: Mutex<()>,
     pub sink: EventSink,
 }
@@ -334,6 +346,7 @@ impl AppState {
             counter: AtomicU64::new(1),
             say_voices: Mutex::new(Vec::new()),
             diarizer: Mutex::new(None),
+            live_diarizer: Mutex::new(None),
             save_lock: Mutex::new(()),
             sink,
         });

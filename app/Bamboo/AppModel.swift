@@ -102,6 +102,10 @@ final class AppModel: ObservableObject {
         systemCapture.onLevel = { [weak self] rms in
             self?.pushLevel(rms, fromSystem: true)
         }
+        // Preload/compile the speaker-embedding model in the background so live diarization is fast.
+        DispatchQueue.global(qos: .utility).async {
+            SpeakerDiarizer.shared.warmup()
+        }
     }
 
     /// Called on the capture IO thread. Throttles to ~15 Hz and publishes through `meter` only, so the

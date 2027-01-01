@@ -87,6 +87,19 @@ pub extern "C" fn bamboo_set_diarizer(
     });
 }
 
+/// Register the host online diarizer used during live sessions (raw 16 kHz PCM → 1-based speaker).
+#[no_mangle]
+pub extern "C" fn bamboo_set_live_diarizer(
+    b: *mut Bamboo,
+    callback: Option<extern "C" fn(*const c_char, *const f32, usize, *mut c_void) -> i32>,
+    userdata: *mut c_void,
+) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some(st) = (unsafe { state(b) }) else { return };
+        *st.live_diarizer.lock().unwrap() = callback.map(|callback| LiveDiarizerHook { callback, userdata: userdata as usize });
+    });
+}
+
 #[no_mangle]
 pub extern "C" fn bamboo_free(b: *mut Bamboo) {
     if b.is_null() {
