@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     let systemCapture = SystemAudioCapture()
     let player = AudioPlayer()
     let meter = LiveMeter()
+    let mcp = AppMCPServer()
 
     // Static registry (from bootstrap)
     @Published var langs: [Lang] = []
@@ -383,6 +384,8 @@ final class AppModel: ObservableObject {
             booted = true
             toast(.error, L("Không khởi động được: {0}", error.localizedDescription))
         }
+        // Local MCP server (Streamable HTTP on 127.0.0.1) exposing app UI/live controls to agents.
+        mcp.start(model: self)
     }
 
     func refreshMissing() {
@@ -409,6 +412,8 @@ final class AppModel: ObservableObject {
     // MARK: - Event handling
 
     private func handleEvent(_ name: String, _ payload: Data) {
+        // Record the raw core event for MCP `bamboo_events` subscribers before any heavy UI work.
+        mcp.recordEvent(name: name, payloadData: payload)
         switch name {
         case "job-update":
             guard let job = try? decoder.decode(Job.self, from: payload) else { return }
@@ -759,6 +764,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Start a live session from the MCP server: validates prerequisites/permissions and
+    /// throws a readable error instead of only showing a toast.
+    func mcpStartLive() throws {
+        guard booted else { throw RustError.message("app is not ready yet") }
+        guard !liveActive, !liveStarting else { throw RustError.message("a live session is already active") }
+        if let reason = liveDisabledReason { throw RustError.message(reason) }
+        if case .mic = inputSource {
+            if MicCapture.permissionDenied {
+                throw RustError.message("microphone permission denied; enable Microphone access for Bamboo in System Settings")
+            }
+            if MicCapture.permissionNotDetermined {
+                throw RustError.message("microphone permission not granted yet; open Bamboo and allow Microphone access once")
+            }
+        }
+        pinnedId = nil
+        newSessionDraft = false
+        liveStarting = true
+        systemAudioHint = nil
+        systemAudioHeard = false
+        do {
+            try core.liveStart(kind: inputSourceKind, label: inputSourceJobLabel)
+        } catch {
+            liveStarting = false
+            throw error
+        }
+    }
+
     func stopLive() {
         mic.stop()
         systemCapture.stop()
@@ -790,6 +822,36 @@ final class AppModel: ObservableObject {
             _ = try core.transcribeFile(path)
         } catch {
             toast(.error, error.localizedDescription)
+        }
+    }
+
+    /// Submit an audio file through MCP; returns the new job id and throws readable errors.
+    func mcpSubmitFile(_ path: String) throws -> String {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else {
+            throw RustError.message("file not found: \(path)")
+        }
+        pinnedId = nil
+        newSessionDraft = false
+        do {
+            return try core.transcribeFile(path)
+        } catch {
+            toast(.error, error.localizedDescription)
+            throw error
+        }
+    }
+
+    /// Submit source/target text through MCP; returns the new job id and throws readable errors.
+    func mcpSubmitText(_ text: String, target: Bool) throws -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw RustError.message("text is empty") }
+        pinnedId = nil
+        newSessionDraft = false
+        do {
+            return target ? try core.runTextTarget(trimmed) : try core.runTextSource(trimmed)
+        } catch {
+            toast(.error, error.localizedDescription)
+            throw error
         }
     }
 
@@ -1099,6 +1161,13 @@ final class AppModel: ObservableObject {
     // MARK: - Toasts
 
     func toast(_ kind: Toast.Kind, _ text: String) {
+        let kindName: String
+        switch kind {
+        case .info: kindName = "info"
+        case .error: kindName = "error"
+        case .success: kindName = "success"
+        }
+        mcp.recordLocal(event: "toast", payload: ["kind": kindName, "text": text])
         let t = Toast(kind: kind, text: text)
         withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
             toasts.append(t)

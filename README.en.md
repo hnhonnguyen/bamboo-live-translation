@@ -61,7 +61,7 @@ brew uninstall --cask bamboo-live-translation
 ```
 
 > DMG releases are hosted in the public tap repository `hnhonnguyen/homebrew-bamboo`. Recent Homebrew versions require `brew trust` for third-party taps.
-> The cask installs the app into `/Applications` and exposes the **`bamboo-mcp`** command in `$(brew --prefix)/bin` (usually `/opt/homebrew/bin/bamboo-mcp`) for agents via MCP — see the **MCP server** section below.
+> The cask installs the app into `/Applications` and exposes the **`bamboo-mcp`** command (stdio engine MCP) in `$(brew --prefix)/bin`. While running, the app also opens a **localhost MCP HTTP server** (`http://127.0.0.1:8765/mcp`) so agents can control the UI/live sessions — see the **MCP** section below.
 
 ### First launch (Gatekeeper)
 
@@ -148,30 +148,25 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
 ```
 
-## MCP server (`bamboo-mcp`)
+## MCP
 
-The Homebrew cask bundles the **`bamboo-mcp`** command (usually `/opt/homebrew/bin/bamboo-mcp`): an MCP stdio server using JSON-RPC over stdin/stdout, running fully on-device. It runs standalone, shares the model directory with the app (`BAMBOO_DATA_DIR` or `~/Library/Application Support/com.bamboo.livetranslation/models`), needs no running app and opens no network port.
+Bamboo ships 2 MCP servers:
 
-Quick check:
+### 1. App MCP server (controls UI & live sessions)
 
-```bash
-which bamboo-mcp
+While the app is running, it opens an **MCP Streamable HTTP** endpoint on localhost only:
+
+```
+http://127.0.0.1:8765/mcp
 ```
 
-MCP client configuration:
+- Override the port with `BAMBOO_MCP_PORT`, disable with `BAMBOO_MCP_DISABLE=1`. If the default port is busy, the app tries the next ports and writes the actual URL to `~/Library/Application Support/com.bamboo.livetranslation/mcp-endpoint.json` (and logs `mcp.ready` in `latency.log`).
+- Binds `127.0.0.1` only, validates localhost `Origin`, and opens no external network port. Closing the app stops the endpoint.
+- Tools (18): `bamboo_status`, `bamboo_sources`, `bamboo_set_source`, `bamboo_start`, `bamboo_stop`, `bamboo_new_session`, `bamboo_events`, `bamboo_wait_job`, `bamboo_settings`, `bamboo_update_settings`, `bamboo_history`, `bamboo_job`, `bamboo_submit_file`, `bamboo_submit_text`, `bamboo_stop_playback`, `bamboo_delete_job`, `bamboo_delete_session`, `bamboo_clear_history`.
+- Live workflow: `bamboo_start` (or `bamboo_set_source` then `bamboo_start`) returns `events_seq`; call `bamboo_events` with `after_seq` + `timeout_ms` to receive recorded events: `live-state`, `live-update` (partial), `live-preview` (draft translation), `job-update` (translated/TTS sentences), `session-finalize`, `toast`…; `bamboo_stop` stops and runs the full-session finalize pass. `bamboo_submit_file` / `bamboo_submit_text` return a `job_id`; follow progress with `bamboo_events` or `bamboo_wait_job`.
+- `bamboo_status` returns app/live state, settings, language codes (`languages`), VietTiny voices (`viettiny_voices`) and macOS `say` voices (`say_voices`).
 
-- **Claude Desktop / clients using `mcpServers`**:
-
-```json
-{
-  "mcpServers": {
-    "bamboo": {
-      "command": "bamboo-mcp",
-      "args": []
-    }
-  }
-}
-```
+Client configuration for Streamable HTTP:
 
 - **OpenCode** (`opencode.json`):
 
@@ -180,23 +175,44 @@ MCP client configuration:
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "bamboo": {
-      "type": "local",
-      "command": ["bamboo-mcp"],
+      "type": "remote",
+      "url": "http://127.0.0.1:8765/mcp",
       "enabled": true
     }
   }
 }
 ```
 
-- **Codex** (`~/.codex/config.toml`):
+- **Clients using `mcpServers` with URL support**:
 
-```toml
-[mcp_servers.bamboo]
-command = "bamboo-mcp"
-args = []
+```json
+{
+  "mcpServers": {
+    "bamboo": {
+      "url": "http://127.0.0.1:8765/mcp"
+    }
+  }
+}
 ```
 
-From source: `make mcp` → `./target/release/bamboo-mcp` (point the MCP config at that path).
+> Some MCP clients only support stdio; for those, use the engine server below for file/text tasks — controlling the UI/live session requires a Streamable HTTP capable client.
+
+### 2. Stdio engine MCP (`bamboo-mcp`)
+
+The Homebrew cask bundles the **`bamboo-mcp`** command (`which bamboo-mcp` → usually `/opt/homebrew/bin/bamboo-mcp`): a standalone stdio MCP server (JSON-RPC over stdin/stdout), no running app required, sharing models in `BAMBOO_DATA_DIR` or `~/Library/Application Support/com.bamboo.livetranslation/models`.
+
+`mcpServers` client configuration (Claude Desktop, …):
+
+```json
+{
+  "mcpServers": {
+    "bamboo-engine": {
+      "command": "bamboo-mcp",
+      "args": []
+    }
+  }
+}
+```
 
 | Tool | Arguments | Purpose |
 |---|---|---|
@@ -206,9 +222,9 @@ From source: `make mcp` → `./target/release/bamboo-mcp` (point the MCP config 
 | `bamboo_synthesize` | `text`, `out_path`, `language?` (default `"vi"`), `voice?` (`"hai_dang"`) | Synthesize a WAV file with VietTiny-TTS (vi/en) or macOS `say` voices |
 | `bamboo_pipeline` | `path`, `out_path`, `target_lang`, `source_lang?` (`"auto"`), `voice?`, `temperature?`, `max_tokens?` | Full file pipeline: audio → transcript → translation → dubbed WAV |
 
-Each tool returns JSON in `content[0].text`; execution errors return `isError: true` with a message. The server keeps loaded models in memory across tool calls (loaded once, reused) for the lifetime of the MCP process.
+From source: `make mcp` → `./target/release/bamboo-mcp`. Each tool returns JSON in `content[0].text`; execution errors return `isError: true`; models are loaded once and reused for the lifetime of the MCP process.
 
-The MCP server handles files/text through the on-device models only; it does not control the UI or capture microphone/system audio directly (use the app for live listening sessions).
+**Microphone** and **System Audio Recording** permissions remain granted by macOS to the app; MCP does not bypass them and never exposes a network port beyond localhost.
 
 ## Models & Licenses
 
