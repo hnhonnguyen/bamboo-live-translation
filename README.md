@@ -239,4 +239,4 @@ Quyền **Microphone** và **System Audio Recording** vẫn do macOS cấp cho a
 
 Model tách người nói được đóng gói trong app tại `app/Resources/models/`; xem `NOTICE.md` và `LICENSE` kèm theo để biết đầy đủ ghi công và phạm vi giấy phép. Mọi suy luận đều chạy on-device bằng CoreML.
 
-Dự án phát hành theo giấy phép [**MIT**](https://opensource.org/license/mit).
+Dự án phát hành theo giấy phép [**MIT**](LICENSE).

@@ -239,4 +239,4 @@ From source: `make mcp` → `./target/release/bamboo-mcp`. Each tool returns JSO
 
 The speaker diarization model is bundled at `app/Resources/models/`; see the accompanying `NOTICE.md` and `LICENSE` for full attribution and license scope. All inference runs on-device via CoreML.
 
-Released under the [**MIT**](https://opensource.org/license/mit) license.
+Released under the [**MIT**](LICENSE) license.
