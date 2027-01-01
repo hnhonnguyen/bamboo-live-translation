@@ -273,13 +273,23 @@ struct SessionHistoryCard: View {
             // Full transcript of the session — one sentence per line.
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(transcriptLines.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(serifFont(13.5))
-                        .lineSpacing(2.5)
-                        .foregroundColor(selected ? Palette.ink : Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
+                    HStack(alignment: .top, spacing: 6) {
+                        if let time = line.time {
+                            Text(time)
+                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(Palette.ink4)
+                                .monospacedDigit()
+                                .padding(.top, 2.5)
+                                .frame(width: 62, alignment: .leading)
+                        }
+                        Text(line.text)
+                            .font(serifFont(13.5))
+                            .lineSpacing(2.5)
+                            .foregroundColor(selected ? Palette.ink : Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
                 }
                 if group.active {
                     HStack(alignment: .top, spacing: 6) {
@@ -320,12 +330,16 @@ struct SessionHistoryCard: View {
         .onHover { hovering.value = $0 }
     }
 
-    private var transcriptLines: [String] {
-        if group.jobs.count == 1, let job = group.jobs.first, job.finalized == true,
-           let cues = job.source_cues, !cues.isEmpty {
-            return cues.sorted { $0.start_ms < $1.start_ms }.map { $0.text }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var transcriptLines: [(time: String?, text: String)] {
+        let cues = group.sourceCues
+        if !cues.isEmpty {
+            return cues.map { c in
+                let s = max(0, c.start_ms)
+                let compact = String(format: "%02d:%02d", s / 60_000, (s % 60_000) / 1_000)
+                return (compact, c.text)
+            }.filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
-        return group.jobs.map { $0.asr.text }
+        return group.jobs.map { (nil, $0.asr.text) }
     }
 
     private var iconName: String {

@@ -91,6 +91,58 @@ pub struct AutoSegment {
     pub lang: String,
 }
 
+/// A pause between words at least this long starts a new sentence.
+const SENTENCE_PAUSE_S: f32 = 0.38;
+
+fn ends_sentence(text: &str) -> bool {
+    let trimmed = text.trim_end_matches(|c: char| matches!(c, '"' | '\'' | '”' | '’' | ')' | ']' | '»' | ' '));
+    trimmed
+        .chars()
+        .last()
+        .map(|c| matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？' | '；' | ';'))
+        .unwrap_or(false)
+}
+
+fn flush_word_sentence(
+    pending: &mut Vec<Word>,
+    blocks: &mut Vec<AsrSegment>,
+    on_block: &mut dyn FnMut(&AsrSegment),
+) {
+    if pending.is_empty() {
+        return;
+    }
+    let text = words_to_text(pending).trim().to_string();
+    let (start, end) = words_times(pending);
+    pending.clear();
+    if text.is_empty() {
+        return;
+    }
+    let end = if end > start { end } else { start + 0.4 };
+    let seg = AsrSegment { text, start, end };
+    on_block(&seg);
+    blocks.push(seg);
+}
+
+fn push_transcribed_words(
+    words: Vec<Word>,
+    pending: &mut Vec<Word>,
+    blocks: &mut Vec<AsrSegment>,
+    on_block: &mut dyn FnMut(&AsrSegment),
+) {
+    for w in words {
+        if let Some(prev) = pending.last() {
+            if w.start - prev.end >= SENTENCE_PAUSE_S && !pending.is_empty() {
+                flush_word_sentence(pending, blocks, on_block);
+            }
+        }
+        let boundary = ends_sentence(&w.text);
+        pending.push(w);
+        if boundary {
+            flush_word_sentence(pending, blocks, on_block);
+        }
+    }
+}
+
 pub struct AsrService {
     paths: ModelPaths,
     packs: Mutex<HashMap<String, Arc<Models>>>,
@@ -147,6 +199,7 @@ impl AsrService {
     }
 
     /// Transcribe a 16 kHz mono recording with the full-context pass. Blocks are emitted through `on_block`.
+    /// Each block is split into sentences using punctuation and short pauses between words.
     pub fn transcribe(
         &self,
         pack: &str,
@@ -160,32 +213,20 @@ impl AsrService {
             .ok_or_else(|| anyhow!("TinyASR pack '{pack}' không hỗ trợ ngôn ngữ '{lang}' (có: {})", langs.join(", ")))?;
         let mut t = Transcription::new(&models, &code, 4).map_err(|e| anyhow!("TinyASR: {e}"))?;
         let mut blocks: Vec<AsrSegment> = Vec::new();
-        let collect = |words: Vec<Word>, blocks: &mut Vec<AsrSegment>, on_block: &mut dyn FnMut(&AsrSegment)| {
-            if words.is_empty() {
-                return;
-            }
-            let text = words_to_text(&words);
-            let text = text.trim().to_string();
-            if text.is_empty() {
-                return;
-            }
-            let (start, end) = words_times(&words);
-            let seg = AsrSegment { text, start, end };
-            on_block(&seg);
-            blocks.push(seg);
-        };
+        let mut pending: Vec<Word> = Vec::new();
         // Feed in 20 s chunks and drain ready pieces so memory stays bounded on long files.
         let chunk = 20 * crate::audio::ASR_RATE as usize;
         for part in pcm.chunks(chunk) {
             t.push(part);
             while let Some(words) = t.next() {
-                collect(words, &mut blocks, &mut on_block);
+                push_transcribed_words(words, &mut pending, &mut blocks, &mut on_block);
             }
         }
         t.finish();
         while let Some(words) = t.next() {
-            collect(words, &mut blocks, &mut on_block);
+            push_transcribed_words(words, &mut pending, &mut blocks, &mut on_block);
         }
+        flush_word_sentence(&mut pending, &mut blocks, &mut on_block);
         Ok(blocks)
     }
 

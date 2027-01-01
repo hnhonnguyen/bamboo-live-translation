@@ -475,8 +475,40 @@ struct DialogueRow: View {
     let index: Int
     let showIndex: Bool
 
+    private var timeRange: (Int, Int)? {
+        guard let cues = job.source_cues, !cues.isEmpty else { return nil }
+        let sorted = cues.sorted { $0.start_ms < $1.start_ms }
+        guard let first = sorted.first else { return nil }
+        let start = max(0, first.start_ms)
+        let end = max(start + 1, sorted.map(\.end_ms).max() ?? start)
+        return (start, end)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
+            if showIndex || timeRange != nil {
+                HStack(spacing: 6) {
+                    if showIndex {
+                        Text("\(index)")
+                            .font(uiFont(10.5, .bold))
+                            .foregroundColor(Palette.ink3)
+                            .frame(minWidth: 14, alignment: .leading)
+                    }
+                    if let range = timeRange {
+                        HStack(spacing: 4) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 8.5, weight: .semibold))
+                            Text("\(srtTime(range.0)) --> \(srtTime(range.1))")
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .foregroundColor(Palette.ink4)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Palette.neutralFill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                }
+            }
             translationLine
             originalLine
         }
@@ -565,7 +597,7 @@ struct DialogueRow: View {
 
     private func originalText(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            if showIndex {
+            if showIndex && timeRange == nil {
                 Text("\(index)")
                     .font(uiFont(10.5, .bold))
                     .foregroundColor(Palette.ink3)

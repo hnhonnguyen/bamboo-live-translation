@@ -1237,14 +1237,13 @@ fn final_translate(
     Ok(out.trim().to_string())
 }
 
-/// Synthesize the final translation sentence by sentence into one PCM buffer + timed cues.
+/// Synthesize the final translation sentences into one PCM buffer + timed cues.
 fn synthesize_final_session(
     state: &Arc<AppState>,
-    text: &str,
+    sentences: &[String],
     tgt: &str,
     voice: &str,
 ) -> Result<(Vec<f32>, Vec<Cue>, u64, String, String), String> {
-    let sentences = split_sentences(text);
     if sentences.is_empty() {
         return Err("TTS không tạo ra âm thanh (văn bản có thể không đọc được)".into());
     }
@@ -1270,6 +1269,124 @@ fn synthesize_final_session(
     Ok((combined, cues, total_ms, engine, voice_name))
 }
 
+struct FinalGroup {
+    source_cues: Vec<Cue>,
+    mt_text: String,
+    tts_cues: Vec<Cue>,
+}
+
+/// Normalize positive weights into contiguous [0,1] windows.
+fn normalized_windows(weights: &[u64]) -> Vec<(f64, f64)> {
+    let clean: Vec<u64> = weights.iter().map(|&w| w.max(1)).collect();
+    let total: u64 = clean.iter().sum::<u64>().max(1) as u64;
+    let mut acc: u64 = 0;
+    clean
+        .iter()
+        .map(|&w| {
+            let start = acc as f64 / total as f64;
+            acc += w;
+            let end = acc as f64 / total as f64;
+            (start, end)
+        })
+        .collect()
+}
+
+/// Pair finalized source sentences with translated sentences; if counts differ, align by relative
+/// timing (TTS sentence duration) or text length and merge sentences on the shorter side.
+fn build_final_groups(source_cues: Vec<Cue>, translated: Vec<String>, tts_cues: Vec<Cue>) -> Vec<FinalGroup> {
+    let src: Vec<Cue> = source_cues.into_iter().filter(|c| !c.text.trim().is_empty()).collect();
+    let tr: Vec<String> = translated
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let global_cues = if tts_cues.len() == tr.len() { tts_cues } else { Vec::new() };
+    let (m, n) = (src.len(), tr.len());
+    if m == 0 || n == 0 {
+        return Vec::new();
+    }
+    let mut out: Vec<FinalGroup> = Vec::new();
+    if m == n {
+        for i in 0..m {
+            out.push(FinalGroup {
+                source_cues: vec![src[i].clone()],
+                mt_text: tr[i].clone(),
+                tts_cues: global_cues.get(i).cloned().into_iter().collect(),
+            });
+        }
+        return out;
+    }
+
+    // Align mismatched sentence counts by relative timing (TTS durations, or text length).
+    let src_w: Vec<u64> = src
+        .iter()
+        .map(|c| c.end_ms.saturating_sub(c.start_ms).max(c.text.chars().count() as u64))
+        .collect();
+    let tr_w: Vec<u64> = tr
+        .iter()
+        .enumerate()
+        .map(|(j, text)| {
+            global_cues
+                .get(j)
+                .map(|c| c.end_ms.saturating_sub(c.start_ms))
+                .filter(|&d| d > 0)
+                .unwrap_or(text.chars().count() as u64)
+        })
+        .collect();
+    let sw = normalized_windows(&src_w);
+    let tw = normalized_windows(&tr_w);
+    let mut assigned: Vec<Vec<usize>> = vec![Vec::new(); m];
+    for (j, &(ts, te)) in tw.iter().enumerate() {
+        let tc = (ts + te) / 2.0;
+        let mut best_i = 0usize;
+        let mut best_overlap = -1.0f64;
+        let mut best_dist = f64::MAX;
+        for (i, &(ss, se)) in sw.iter().enumerate() {
+            let overlap = (te.min(se) - ts.max(ss)).max(0.0);
+            let sc = (ss + se) / 2.0;
+            let dist = (tc - sc).abs();
+            if overlap > best_overlap + 1e-9 || ((overlap - best_overlap).abs() <= 1e-9 && dist < best_dist) {
+                best_overlap = overlap;
+                best_dist = dist;
+                best_i = i;
+            }
+        }
+        assigned[best_i].push(j);
+    }
+    // Merge source cues that got no translated sentence into a neighbour so no text is lost.
+    let mut groups: Vec<(Vec<Cue>, Vec<usize>)> = Vec::new();
+    let mut orphan: Vec<Cue> = Vec::new();
+    for i in 0..m {
+        if assigned[i].is_empty() {
+            if let Some(last) = groups.last_mut() {
+                last.0.push(src[i].clone());
+            } else {
+                orphan.push(src[i].clone());
+            }
+        } else {
+            let mut sc = std::mem::take(&mut orphan);
+            sc.push(src[i].clone());
+            groups.push((sc, std::mem::take(&mut assigned[i])));
+        }
+    }
+    if groups.is_empty() {
+        groups.push((src.clone(), (0..n).collect()));
+    } else if !orphan.is_empty() {
+        groups[0].0.splice(0..0, orphan);
+    }
+    for (sc, mut tr_idx) in groups {
+        tr_idx.sort_unstable();
+        let text = tr_idx.iter().map(|&j| tr[j].as_str()).collect::<Vec<_>>().join(" ");
+        let cues: Vec<Cue> = if global_cues.is_empty() {
+            Vec::new()
+        } else {
+            tr_idx.iter().filter_map(|&j| global_cues.get(j).cloned()).collect()
+        };
+        out.push(FinalGroup { source_cues: sc, mt_text: text, tts_cues: cues });
+    }
+    out
+}
+
 fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u64) {
     if !state.has_session(session_id) {
         return;
@@ -1279,7 +1396,7 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
     state.cancels.lock().unwrap().insert(cancel_key.clone(), cancel.clone());
     emit_finalize(&state, session_id, "started", None);
 
-    let outcome: Result<Option<Job>, String> = (|| {
+    let outcome: Result<Option<Vec<Job>>, String> = (|| {
         let deadline = Instant::now() + Duration::from_secs(180);
         if !wait_live_turn(&state, target_turn, &cancel, deadline) {
             if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
@@ -1327,26 +1444,28 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
             return Ok(None);
         }
 
+        // Re-split with the full context: translated sentences are the final sentence boundaries.
+        let translated_sentences = split_sentences(&translation);
+        if translated_sentences.is_empty() {
+            return Err("Model không trả về bản dịch".into());
+        }
+
         let settings = state.settings_snapshot();
         let voice = if first.voice.is_empty() { settings.voice.clone() } else { first.voice.clone() };
         let wav_path = state.paths.audio_dir().join(format!("session-{session_id}-tts.wav"));
-        let mut tts = TtsView::skipped();
+        let mut tts_engine: Option<String> = None;
+        let mut tts_voice: Option<String> = None;
         let mut session_audio_path: Option<String> = None;
         let mut session_audio_ms: Option<u64> = None;
-        let mut tts_cues: Vec<Cue> = Vec::new();
+        let mut global_tts_cues: Vec<Cue> = Vec::new();
         let mut final_pcm: Option<Vec<f32>> = None;
         if settings.tts_enabled {
             let (pcm_out, cues, total_ms, engine, voice_name) =
-                synthesize_final_session(&state, &translation, &first.tgt_lang, &voice)?;
+                synthesize_final_session(&state, &translated_sentences, &first.tgt_lang, &voice)?;
             final_pcm = Some(pcm_out);
-            tts_cues = cues;
-            tts = TtsView {
-                status: StepStatus::Done,
-                engine: Some(engine),
-                voice: Some(voice_name),
-                duration_ms: total_ms,
-                error: None,
-            };
+            global_tts_cues = cues;
+            tts_engine = Some(engine);
+            tts_voice = Some(voice_name);
             session_audio_path = Some(wav_path.display().to_string());
             session_audio_ms = Some(total_ms);
         }
@@ -1359,37 +1478,67 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
             let _ = std::fs::remove_file(&wav_path);
         }
 
-        let job = Job {
-            id: state.next_id(),
-            created_at: first.created_at,
-            input_step: 1,
-            source: first.source.clone(),
-            source_label: first.source_label.clone(),
-            src_lang: first.src_lang.clone(),
-            detected_lang: detected,
-            tgt_lang: first.tgt_lang.clone(),
-            voice,
-            asr: StepView::done(source_text),
-            mt: StepView::done(translation),
-            tts,
-            live: true,
-            audio_path: None,
-            session_id: Some(session_id.to_string()),
-            source_cues,
-            tts_cues,
-            original_audio_path: Some(src_path.display().to_string()),
-            session_audio_path,
-            session_audio_ms,
-            finalized: true,
-        };
-        Ok(Some(job))
+        let groups = build_final_groups(source_cues, translated_sentences, global_tts_cues);
+        if groups.is_empty() {
+            return Err("Không nhận dạng được giọng nói trong tệp".into());
+        }
+
+        let mut jobs: Vec<Job> = Vec::new();
+        for group in groups {
+            let source_display = group
+                .source_cues
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let duration_ms: u64 = group
+                .tts_cues
+                .iter()
+                .map(|c| c.end_ms.saturating_sub(c.start_ms))
+                .sum();
+            let tts = if settings.tts_enabled && !group.tts_cues.is_empty() {
+                TtsView {
+                    status: StepStatus::Done,
+                    engine: tts_engine.clone(),
+                    voice: tts_voice.clone(),
+                    duration_ms: duration_ms.max(1),
+                    error: None,
+                }
+            } else {
+                TtsView::skipped()
+            };
+            jobs.push(Job {
+                id: state.next_id(),
+                created_at: first.created_at,
+                input_step: 1,
+                source: first.source.clone(),
+                source_label: first.source_label.clone(),
+                src_lang: first.src_lang.clone(),
+                detected_lang: detected.clone(),
+                tgt_lang: first.tgt_lang.clone(),
+                voice: voice.clone(),
+                asr: StepView::done(source_display),
+                mt: StepView::done(group.mt_text),
+                tts,
+                live: true,
+                audio_path: None,
+                session_id: Some(session_id.to_string()),
+                source_cues: group.source_cues,
+                tts_cues: group.tts_cues,
+                original_audio_path: Some(src_path.display().to_string()),
+                session_audio_path: if settings.tts_enabled { session_audio_path.clone() } else { None },
+                session_audio_ms: if settings.tts_enabled { session_audio_ms } else { None },
+                finalized: true,
+            });
+        }
+        Ok(Some(jobs))
     })();
 
     state.cancels.lock().unwrap().remove(&cancel_key);
     match outcome {
-        Ok(Some(job)) => {
-            let wrote_tts = job.tts.status == StepStatus::Done;
-            if state.replace_session_jobs(session_id, job) {
+        Ok(Some(jobs)) => {
+            let wrote_tts = jobs.iter().any(|j| j.tts.status == StepStatus::Done);
+            if state.replace_session_jobs(session_id, jobs) {
                 emit_finalize(&state, session_id, "done", None);
             } else {
                 if wrote_tts {

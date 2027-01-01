@@ -397,7 +397,8 @@ final class AppModel: ObservableObject {
             guard let job = try? decoder.decode(Job.self, from: payload) else { return }
             // A finalized full-session job replaces every interim live sentence of that session.
             if job.finalized == true, let sid = job.session_id {
-                jobs.removeAll { $0.session_id == sid && $0.id != job.id }
+                // Remove only the interim (non-finalized) live sentences; keep sibling finalized rows.
+                jobs.removeAll { $0.session_id == sid && $0.id != job.id && $0.finalized != true }
             }
             if let idx = jobs.firstIndex(where: { $0.id == job.id }) {
                 let old = jobs[idx]

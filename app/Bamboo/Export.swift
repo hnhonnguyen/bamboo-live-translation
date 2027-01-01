@@ -101,57 +101,153 @@ func writeWav16(_ samples: [Float], sampleRate: Int, to url: URL) throws {
     try data.write(to: url, options: .atomic)
 }
 
-/// Place translated cues on the ORIGINAL source timeline (pair by index when counts match,
-/// otherwise distribute proportionally across the original span).
+/// Desired starts on the original timeline for translated cues, paired with source cues.
+func desiredStartsFor(sourceCues: [Cue], ttsCues: [Cue]) -> [Int] {
+    let scues = sourceCues.sorted { $0.start_ms < $1.start_ms }
+    let tcues = ttsCues.sorted { $0.start_ms < $1.start_ms }
+    guard !tcues.isEmpty else { return [] }
+    guard !scues.isEmpty else { return tcues.map { $0.start_ms } }
+    if scues.count == tcues.count {
+        return scues.map { max(0, $0.start_ms) }
+    }
+    let firstSrc = scues.first!.start_ms
+    let lastSrc = max(scues.last!.end_ms, firstSrc + 1)
+    let totalTts = Double(max(tcues.last!.end_ms, 1))
+    return tcues.map { c in
+        firstSrc + Int(Double(max(0, c.start_ms)) / totalTts * Double(lastSrc - firstSrc))
+    }
+}
+
+/// Translated SRT cues aligned to the ORIGINAL audio timeline (used for standalone file jobs
+/// where only SRT export is needed; live-session exports use `syncedCues(session:)`).
 func alignCuesToSource(sourceCues: [Cue], ttsCues: [Cue]) -> [Cue] {
     let scues = sourceCues.sorted { $0.start_ms < $1.start_ms }
     let tcues = ttsCues.sorted { $0.start_ms < $1.start_ms }
     guard !tcues.isEmpty else { return [] }
     guard !scues.isEmpty else { return tcues }
-    let gapMs = 60
+    let desired = desiredStartsFor(sourceCues: scues, ttsCues: tcues)
     var out: [Cue] = []
-    var prevEndMs = 0
-    let firstSrc = scues.first!.start_ms
-    let lastSrc = max(scues.last!.end_ms, firstSrc + 1)
-    let totalTts = Double(max(tcues.last!.end_ms, 1))
     for (i, c) in tcues.enumerated() {
-        let dur = max(1, c.end_ms - c.start_ms)
-        let desired: Int
-        if tcues.count == scues.count {
-            desired = scues[i].start_ms
+        let start = max(0, desired[i])
+        let rawEnd = start + max(1, c.end_ms - c.start_ms)
+        let end: Int
+        if i + 1 < desired.count {
+            let nextStart = max(start + 1, desired[i + 1])
+            end = min(rawEnd, nextStart)
         } else {
-            desired = firstSrc + Int(Double(c.start_ms) / totalTts * Double(lastSrc - firstSrc))
+            end = rawEnd
         }
-        let start = max(desired, prevEndMs + gapMs)
-        out.append(Cue(start_ms: start, end_ms: start + dur, text: c.text))
-        prevEndMs = start + dur
+        out.append(Cue(start_ms: start, end_ms: max(start + 1, end), text: c.text))
     }
     return out
 }
 
-/// Translated cues for a live session on the original audio timeline (works for interim
-/// sentence jobs and for the single finalized full-session job).
-func syncedCues(session: SessionGroup) -> [Cue] {
-    if session.jobs.count == 1, let job = session.jobs.first, job.finalized == true {
-        return alignCuesToSource(sourceCues: job.source_cues ?? [], ttsCues: job.tts_cues ?? [])
+private let syncGapMs = 60
+private let maxSyncSpeed: Float = 3.0
+
+private struct SyncItem {
+    let ttsStartMs: Int
+    let ttsEndMs: Int
+    let desiredStartMs: Int
+    let cues: [Cue]
+}
+
+private struct SyncBlock {
+    let sourceTtsStartMs: Int
+    let sourceTtsEndMs: Int
+    let outputStartMs: Int
+    let rate: Float
+    let outputDurationMs: Int
+    let cues: [Cue]
+}
+
+private func sourceAudioDurationMs(_ session: SessionGroup) -> Int {
+    if let path = session.sourceAudioPath, FileManager.default.fileExists(atPath: path),
+       let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.processingFormat.sampleRate > 0 {
+        let ms = Int((Double(file.length) / file.processingFormat.sampleRate * 1000.0).rounded())
+        if ms > 0 { return ms }
     }
-    let gapMs = 60
-    var out: [Cue] = []
-    var prevEndMs = 0
-    for job in session.jobs {
+    return session.sourceCues.map { $0.end_ms }.max() ?? 0
+}
+
+private func syncItems(session: SessionGroup) -> [SyncItem] {
+    let jobs = session.jobs
+    if jobs.count == 1, let job = jobs.first, job.finalized == true {
+        let tcues = (job.tts_cues ?? []).sorted { $0.start_ms < $1.start_ms }
+        let scues = (job.source_cues ?? []).sorted { $0.start_ms < $1.start_ms }
+        guard !tcues.isEmpty, !scues.isEmpty else { return [] }
+        let desired = desiredStartsFor(sourceCues: scues, ttsCues: tcues)
+        return tcues.enumerated().map { j, c in
+            SyncItem(
+                ttsStartMs: c.start_ms,
+                ttsEndMs: max(c.end_ms, c.start_ms + 1),
+                desiredStartMs: max(0, desired[j]),
+                cues: [c]
+            )
+        }
+    }
+    var items: [SyncItem] = []
+    var prevDesired = 0
+    var hasPrev = false
+    for job in jobs {
         let tcues = (job.tts_cues ?? []).sorted { $0.start_ms < $1.start_ms }
         guard let first = tcues.first, let last = tcues.last else { continue }
-        let blockDur = max(1, last.end_ms - first.start_ms)
-        let desired = (job.source_cues ?? []).sorted { $0.start_ms < $1.start_ms }.first?.start_ms ?? (prevEndMs + gapMs)
-        let startMs = max(desired, prevEndMs + gapMs)
-        for c in tcues {
-            let cs = startMs + (c.start_ms - first.start_ms)
-            let ce = max(cs + 1, startMs + (c.end_ms - first.start_ms))
-            out.append(Cue(start_ms: cs, end_ms: ce, text: c.text))
-        }
-        prevEndMs = startMs + blockDur
+        let srcStart = (job.source_cues ?? []).sorted { $0.start_ms < $1.start_ms }.first?.start_ms
+        let desired = srcStart.map { max(0, $0) } ?? (hasPrev ? prevDesired + syncGapMs : 0)
+        items.append(SyncItem(
+            ttsStartMs: first.start_ms,
+            ttsEndMs: max(last.end_ms, first.start_ms + 1),
+            desiredStartMs: desired,
+            cues: tcues
+        ))
+        prevDesired = desired
+        hasPrev = true
     }
-    return out
+    return items
+}
+
+/// Place each dubbed block on the original timeline; speed it up (pitch-preserving, up to 3×)
+/// whenever it would otherwise be longer than the time left before the next original sentence.
+private func syncLayout(session: SessionGroup) -> [SyncBlock] {
+    let items = syncItems(session: session)
+    guard !items.isEmpty else { return [] }
+    let sourceEnd = max(sourceAudioDurationMs(session), items.last!.desiredStartMs + 1)
+    var blocks: [SyncBlock] = []
+    var prevEnd = 0
+    var hasPrev = false
+    for (i, item) in items.enumerated() {
+        let dur = max(1, item.ttsEndMs - item.ttsStartMs)
+        let nextDesired = i + 1 < items.count ? items[i + 1].desiredStartMs : nil
+        let slotEnd = nextDesired.map { max($0 - syncGapMs, item.desiredStartMs + 1) } ?? max(sourceEnd, item.desiredStartMs + 1)
+        let start = hasPrev ? max(item.desiredStartMs, prevEnd + syncGapMs) : max(0, item.desiredStartMs)
+        let available = max(1, slotEnd - start)
+        let rate: Float = dur > available ? min(maxSyncSpeed, Float(dur) / Float(available)) : 1.0
+        let outDur = max(1, Int((Double(dur) / Double(rate)).rounded()))
+        var outCues: [Cue] = []
+        for c in item.cues {
+            let relStart = max(0, c.start_ms - item.ttsStartMs)
+            let relEnd = max(relStart + 1, c.end_ms - item.ttsStartMs)
+            let cs = start + Int((Double(relStart) / Double(rate)).rounded())
+            let ce = max(cs + 1, start + Int((Double(relEnd) / Double(rate)).rounded()))
+            outCues.append(Cue(start_ms: cs, end_ms: ce, text: c.text))
+        }
+        blocks.append(SyncBlock(
+            sourceTtsStartMs: item.ttsStartMs,
+            sourceTtsEndMs: item.ttsEndMs,
+            outputStartMs: start,
+            rate: rate,
+            outputDurationMs: outDur,
+            cues: outCues
+        ))
+        prevEnd = start + outDur
+        hasPrev = true
+    }
+    return blocks
+}
+
+/// Translated cues for a live session on the original audio timeline (with speedup-adjusted durations).
+func syncedCues(session: SessionGroup) -> [Cue] {
+    return syncLayout(session: session).flatMap { $0.cues }
 }
 
 /// Translated SRT cues on the original audio timeline for any history entry.
@@ -170,70 +266,96 @@ func alignedTranslatedCues(for entry: HistoryEntry) -> [Cue] {
     return entry.ttsCues
 }
 
-/// Build the "sync with SRT" variant of a live session's dubbed audio: each sentence of a job is taken
-/// from the session TTS file (its tts_cues range) and placed at the job's source timestamp. If the dubbed
-/// sentence would overlap the previous one, it starts right after it (60 ms gap) instead.
+/// Pitch-preserving offline time compression (rate > 1) using AVAudioUnitTimePitch.
+func timeStretch(_ samples: [Float], sampleRate: Double, rate: Float) -> [Float] {
+    if rate <= 1.0001 || samples.isEmpty { return samples }
+    let target = max(1, Int((Double(samples.count) / Double(rate)).rounded()))
+    var stretched: [Float]? = nil
+    autoreleasepool {
+        let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        let pitch = AVAudioUnitTimePitch()
+        pitch.rate = rate
+        pitch.overlap = 8.0
+        engine.attach(player)
+        engine.attach(pitch)
+        engine.connect(player, to: pitch, format: format)
+        engine.connect(pitch, to: engine.mainMixerNode, format: format)
+        let inFrames = AVAudioFrameCount(samples.count)
+        guard let inBuf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: inFrames) else { return }
+        inBuf.frameLength = inFrames
+        inBuf.floatChannelData![0].update(from: samples, count: samples.count)
+        let maxFrames: AVAudioFrameCount = 4096
+        do {
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: maxFrames)
+            try engine.start()
+        } catch {
+            return
+        }
+        player.scheduleBuffer(inBuf, at: nil, options: [], completionHandler: nil)
+        player.play()
+        guard let outBuf = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: maxFrames) else { return }
+        var out: [Float] = []
+        out.reserveCapacity(target)
+        let maxLoops = max(64, target / Int(maxFrames) + 64)
+        var loops = 0
+        while out.count < target + 4096 && loops < maxLoops {
+            do {
+                let status = try engine.renderOffline(maxFrames, to: outBuf)
+                if status == .success, outBuf.frameLength > 0 {
+                    out.append(contentsOf: UnsafeBufferPointer(start: outBuf.floatChannelData![0], count: Int(outBuf.frameLength)))
+                } else if status == .insufficientDataFromInputNode {
+                    // allow one or two flush renders
+                } else if status == .cannotDoInCurrentContext {
+                    loops += 1
+                    continue
+                } else {
+                    break
+                }
+            } catch {
+                break
+            }
+            loops += 1
+        }
+        if out.count > target {
+            out.removeLast(out.count - target)
+        } else if out.count < target {
+            out.append(contentsOf: [Float](repeating: 0, count: target - out.count))
+        }
+        if out.isEmpty {
+            out = samples
+        }
+        stretched = out
+    }
+    return stretched ?? samples
+}
+
+/// Build the "sync with SRT" variant of a live session's dubbed audio: each sentence is placed
+/// at its original timestamp, sped up if needed to avoid overlapping the next sentence.
 func buildSyncedDub(session: SessionGroup) -> SyncedDub? {
     guard let ttsPath = session.ttsAudioPath else { return nil }
     guard let (pcm, rate) = readWavFloat(url: URL(fileURLWithPath: ttsPath)), rate > 0 else { return nil }
     let sr = Int(rate.rounded())
-    let gapMs = 60
+    let layout = syncLayout(session: session)
+    guard !layout.isEmpty else { return nil }
     var out: [Float] = []
     var cues: [Cue] = []
-    var prevEndMs = 0
-
-    // Finalized sessions are one full-session job: align each translated cue with its source cue.
-    if session.jobs.count == 1, let job = session.jobs.first, job.finalized == true {
-        let tcues = (job.tts_cues ?? []).sorted { $0.start_ms < $1.start_ms }
-        let scues = (job.source_cues ?? []).sorted { $0.start_ms < $1.start_ms }
-        guard !tcues.isEmpty, !scues.isEmpty else { return nil }
-        let firstSrc = scues.first!.start_ms
-        let lastSrc = max(scues.last!.end_ms, firstSrc + 1)
-        let totalTts = Double(max(tcues.last!.end_ms, 1))
-        for (i, c) in tcues.enumerated() {
-            let s = max(0, min(pcm.count, c.start_ms * sr / 1000))
-            let e = max(s, min(pcm.count, c.end_ms * sr / 1000))
-            guard e > s else { continue }
-            let audio = Array(pcm[s..<e])
-            let durMs = Int((Double(audio.count) * 1000.0 / Double(sr)).rounded())
-            let desired: Int
-            if tcues.count == scues.count {
-                desired = scues[i].start_ms
-            } else {
-                desired = firstSrc + Int(Double(c.start_ms) / totalTts * Double(lastSrc - firstSrc))
-            }
-            let startMs = max(desired, prevEndMs + gapMs)
-            let startSample = startMs * sr / 1000
-            let endSample = startSample + audio.count
-            if out.count < startSample {
-                out.append(contentsOf: [Float](repeating: 0, count: startSample - out.count))
-            }
-            if endSample > out.count {
-                out.append(contentsOf: [Float](repeating: 0, count: endSample - out.count))
-            }
-            for (j, v) in audio.enumerated() {
-                out[startSample + j] = v
-            }
-            cues.append(Cue(start_ms: startMs, end_ms: startMs + durMs, text: c.text))
-            prevEndMs = startMs + durMs
-        }
-        guard !cues.isEmpty else { return nil }
-        return SyncedDub(samples: out, sampleRate: sr, cues: cues)
-    }
-
-    for job in session.jobs {
-        let tcues = (job.tts_cues ?? []).sorted { $0.start_ms < $1.start_ms }
-        guard let first = tcues.first, let last = tcues.last else { continue }
-        // A job's dubbed audio is contiguous inside the session TTS file: [first.start, last.end].
-        let s = max(0, min(pcm.count, first.start_ms * sr / 1000))
-        let e = max(s, min(pcm.count, last.end_ms * sr / 1000))
+    for block in layout {
+        let s = max(0, min(pcm.count, block.sourceTtsStartMs * sr / 1000))
+        let e = max(s, min(pcm.count, block.sourceTtsEndMs * sr / 1000))
         guard e > s else { continue }
-        let audio = Array(pcm[s..<e])
-        let durMs = Int((Double(audio.count) * 1000.0 / Double(sr)).rounded())
-
-        let desiredStart = job.source_cues?.first?.start_ms ?? (prevEndMs + gapMs)
-        let startMs = max(desiredStart, prevEndMs + gapMs)
-        let startSample = startMs * sr / 1000
+        var audio = Array(pcm[s..<e])
+        let targetSamples = max(1, block.outputDurationMs * sr / 1000)
+        if block.rate > 1.001 {
+            audio = timeStretch(audio, sampleRate: Double(sr), rate: block.rate)
+        }
+        if audio.count > targetSamples {
+            audio.removeLast(audio.count - targetSamples)
+        } else if audio.count < targetSamples {
+            audio.append(contentsOf: [Float](repeating: 0, count: targetSamples - audio.count))
+        }
+        let startSample = block.outputStartMs * sr / 1000
         let endSample = startSample + audio.count
         if out.count < startSample {
             out.append(contentsOf: [Float](repeating: 0, count: startSample - out.count))
@@ -244,13 +366,8 @@ func buildSyncedDub(session: SessionGroup) -> SyncedDub? {
         for (i, v) in audio.enumerated() {
             out[startSample + i] = v
         }
-        // Cues for the placed sentences (offsets relative to the job's first cue).
-        for c in tcues {
-            let cs = startMs + (c.start_ms - first.start_ms)
-            let ce = max(cs + 1, startMs + (c.end_ms - first.start_ms))
-            cues.append(Cue(start_ms: cs, end_ms: ce, text: c.text))
-        }
-        prevEndMs = startMs + durMs
+        cues.append(contentsOf: block.cues)
+        _ = block
     }
     guard !cues.isEmpty else { return nil }
     return SyncedDub(samples: out, sampleRate: sr, cues: cues)

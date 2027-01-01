@@ -382,9 +382,12 @@ impl AppState {
             .any(|j| j.session_id.as_deref() == Some(session_id))
     }
 
-    /// Replace every interim sentence job of a live session with one finalized full-session job.
-    /// Keeps the session's position in the history order and does not delete the source recording.
-    pub fn replace_session_jobs(&self, session_id: &str, final_job: Job) -> bool {
+    /// Replace every interim sentence job of a live session with the finalized full-session jobs
+    /// (chronological order, oldest first). Keeps the session's history position and source recording.
+    pub fn replace_session_jobs(&self, session_id: &str, final_jobs: Vec<Job>) -> bool {
+        if final_jobs.is_empty() {
+            return false;
+        }
         let mut removed: Vec<String> = Vec::new();
         {
             let mut jobs = self.jobs.lock().unwrap();
@@ -408,14 +411,21 @@ impl AppState {
             }
             order.retain(|id| !old_ids.contains(id));
             let pos = insert_at.min(order.len());
-            jobs.insert(final_job.id.clone(), final_job.clone());
-            order.insert(pos, final_job.id.clone());
+            // `order` is newest-first; finalized jobs arrive oldest-first.
+            for (i, job) in final_jobs.iter().rev().enumerate() {
+                jobs.insert(job.id.clone(), job.clone());
+                let at = (pos + i).min(order.len());
+                order.insert(at, job.id.clone());
+            }
         }
         for id in removed {
             self.sink.emit("job-remove", &id);
         }
         self.session_pcm.lock().unwrap().remove(session_id);
-        self.sink.emit("job-update", &final_job);
+        // Emit oldest-first so the host's newest-first insert-at-0 ends up chronological per session.
+        for job in &final_jobs {
+            self.sink.emit("job-update", job);
+        }
         self.persist_history();
         true
     }
