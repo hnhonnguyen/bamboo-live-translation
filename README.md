@@ -142,24 +142,9 @@ cargo build --release -p bamboo-cli
 
 Bamboo cung cấp hai MCP server: server trong app để điều khiển UI/phiên live và server engine stdio để xử lý tệp/văn bản.
 
-### 1. MCP server trong app (UI & phiên live)
+### 1. MCP server trong app
 
-Khi app chạy, server mở tại `http://127.0.0.1:8765/mcp` (Streamable HTTP, chỉ localhost).
-
-- **Bật/tắt**: **Cài đặt → MCP (tích hợp agent) → Bật MCP server** (`mcp_enabled` trong `settings.json`, mặc định bật). `BAMBOO_MCP_PORT` đổi cổng; `BAMBOO_MCP_DISABLE=1` ép tắt. Nếu cổng bận, app tự thử cổng kế tiếp và ghi URL thực vào `mcp-endpoint.json` trong thư mục dữ liệu (log `mcp.ready` trong `latency.log`).
-- **Bảo mật**: chỉ bind `127.0.0.1`, kiểm tra `Origin` localhost, không mở cổng ra ngoài; app tắt thì server tắt theo.
-- **Tool (18)**:
-
-```
-bamboo_status          bamboo_sources         bamboo_set_source     bamboo_start
-bamboo_stop            bamboo_new_session     bamboo_events         bamboo_wait_job
-bamboo_settings        bamboo_update_settings bamboo_history        bamboo_job
-bamboo_submit_file     bamboo_submit_text     bamboo_stop_playback
-bamboo_delete_job      bamboo_delete_session  bamboo_clear_history
-```
-
-- **Quy trình live**: `bamboo_start` (hoặc `bamboo_set_source` trước) trả `events_seq`; gọi `bamboo_events` với `after_seq` + `timeout_ms` để nhận `live-state`, `live-update`, `live-preview`, `job-update`, `session-finalize`, `toast`…; `bamboo_stop` dừng và finalize toàn phiên. `bamboo_submit_file` / `bamboo_submit_text` trả `job_id`, theo dõi bằng `bamboo_events` hoặc `bamboo_wait_job`.
-- `bamboo_status` trả trạng thái app/live, settings, `languages`, `viettiny_voices` và `say_voices`.
+Khi app chạy, server mở tại `http://127.0.0.1:8765/mcp` (Streamable HTTP, chỉ localhost). Bật/tắt trong **Cài đặt → MCP (tích hợp agent) → Bật MCP server**; đổi cổng bằng `BAMBOO_MCP_PORT`, tắt hẳn bằng `BAMBOO_MCP_DISABLE=1`. Nếu cổng bận, URL thực được ghi vào `mcp-endpoint.json` trong thư mục dữ liệu.
 
 **OpenCode** (`opencode.json`):
 
@@ -176,11 +161,11 @@ bamboo_delete_job      bamboo_delete_session  bamboo_clear_history
 }
 ```
 
-Với client hỗ trợ `mcpServers` bằng URL: `{"mcpServers": {"bamboo": {"url": "http://127.0.0.1:8765/mcp"}}}`. Điều khiển UI/live cần client hỗ trợ Streamable HTTP.
+Client khác hỗ trợ `mcpServers` với URL: `{"mcpServers": {"bamboo": {"url": "http://127.0.0.1:8765/mcp"}}}`.
 
-### 2. MCP server engine (stdio)
+### 2. MCP server engine (`bamboo-mcp`)
 
-Cask Homebrew cài lệnh `bamboo-mcp` (`$(brew --prefix)/bin/bamboo-mcp`): MCP stdio server (JSON-RPC qua stdin/stdout), chạy độc lập không cần app, dùng chung model trong `BAMBOO_DATA_DIR` hoặc `…/models`. Phù hợp với client chỉ hỗ trợ stdio và tác vụ tệp/văn bản.
+Cask Homebrew cài lệnh `bamboo-mcp` (stdio, không cần app đang mở; dùng chung model trong thư mục dữ liệu). Cấu hình client:
 
 ```json
 {
@@ -193,15 +178,7 @@ Cask Homebrew cài lệnh `bamboo-mcp` (`$(brew --prefix)/bin/bamboo-mcp`): MCP 
 }
 ```
 
-| Tool | Tham số | Chức năng |
-|---|---|---|
-| `bamboo_status` | — | Kiểm tra model đã tải, 38 mã ngôn ngữ, giọng VietTiny và giọng `say` |
-| `bamboo_transcribe` | `path`, `language?` (`"auto"`) | Nhận dạng tệp audio (WAV/MP3/M4A/FLAC/MP4…) bằng TinyASR; trả `transcript` + `segments` kèm mốc ms |
-| `bamboo_translate` | `text`, `target_lang`, `temperature?`, `max_tokens?` | Dịch sang 38 ngôn ngữ bằng Hy-MT2; văn bản dài tự chia đoạn |
-| `bamboo_synthesize` | `text`, `out_path`, `language?` (`"vi"`), `voice?` (`"hai_dang"`) | Tạo WAV bằng VietTiny-TTS (vi/en) hoặc giọng `say` của macOS |
-| `bamboo_pipeline` | `path`, `out_path`, `target_lang`, `source_lang?` (`"auto"`), `voice?`, `temperature?`, `max_tokens?` | Trọn quy trình tệp: audio → transcript → dịch → WAV lồng tiếng |
-
-Chạy từ mã nguồn: `make mcp` → `./target/release/bamboo-mcp`. Kết quả mỗi tool là JSON trong `content[0].text`; lỗi thực thi trả `isError: true`; model được nạp một lần và tái sử dụng trong tiến trình MCP. MCP không vượt quyền **Microphone** / **System Audio Recording** của macOS và không mở cổng mạng ngoài localhost.
+Chạy từ mã nguồn: `make mcp` → `./target/release/bamboo-mcp`.
 
 ## Mô hình & giấy phép
 
