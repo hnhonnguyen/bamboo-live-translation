@@ -179,7 +179,7 @@ struct SettingsDrawerView: View {
                     Text(L("Giọng đọc riêng theo người nói"))
                         .font(uiFont(13.5, .semibold))
                         .foregroundColor(Palette.ink)
-                    Text(L("Phiên có 2 người nói sẽ được đọc bằng giọng khác nhau cho từng người (khi hoàn thiện phiên)."))
+                    Text(L("Phiên có 2 người nói sẽ được đọc bằng giọng khác nhau cho từng người (khi hoàn thiện phiên). Chọn giọng cho từng người trong khung Đọc thành tiếng."))
                         .font(uiFont(12))
                         .lineSpacing(2)
                         .foregroundColor(Palette.ink3)
@@ -192,23 +192,6 @@ struct SettingsDrawerView: View {
             }
             .padding(.vertical, 11)
             .opacity(model.settings.tts_enabled ? 1 : 0.55)
-            if model.settings.tts_enabled && model.settings.tts_multi_voice {
-                VStack(alignment: .leading, spacing: 9) {
-                    Text(L("Giọng cho từng người nói"))
-                        .font(uiFont(13, .semibold))
-                        .foregroundColor(Palette.ink)
-                    HStack(spacing: 9) {
-                        SpeakerVoicePicker(speaker: 1)
-                        SpeakerVoicePicker(speaker: 2)
-                    }
-                    Text(L("Chỉ áp dụng cho phiên hoàn thiện có 2 người nói (VietTiny-TTS). Với giọng hệ thống macOS, app tự chọn giọng khác nếu có."))
-                        .font(uiFont(11.5))
-                        .lineSpacing(2)
-                        .foregroundColor(Palette.ink3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.bottom, 11)
-            }
             rowDivider()
         }
     }
@@ -365,97 +348,3 @@ struct SettingsDrawerView: View {
     }
 }
 
-
-// MARK: - Per-speaker voice picker
-
-/// Compact voice picker for Speaker 1/2 used in the TTS settings section.
-struct SpeakerVoicePicker: View {
-    @EnvironmentObject var model: AppModel
-    let speaker: Int
-    @StateObject private var open = StateBox(false)
-
-    private var currentId: String { model.effectiveSpeakerVoice(speaker) }
-
-    var body: some View {
-        Button {
-            open.value.toggle()
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 4) {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 8, weight: .bold))
-                    Text(L("Người nói {0}", speaker))
-                        .font(uiFont(10.5, .bold))
-                }
-                .foregroundColor(speakerColor(speaker))
-                HStack(spacing: 4) {
-                    if let v = model.voice(currentId) {
-                        Text(v.name)
-                            .font(uiFont(12.5, .semibold))
-                            .foregroundColor(Palette.ink)
-                            .lineLimit(1)
-                        Text(model.voiceGenderLabel(v.gender))
-                            .font(uiFont(10))
-                            .foregroundColor(Palette.ink3)
-                            .lineLimit(1)
-                    } else {
-                        Text(L("Chọn giọng"))
-                            .font(uiFont(12.5, .semibold))
-                            .foregroundColor(Palette.ink2)
-                    }
-                    Spacer(minLength: 2)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundColor(Palette.ink3)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassInset(radius: 12, tint: Palette.insetFill, border: Palette.insetBorder)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(L("Chọn giọng đọc cho người nói {0}", speaker))
-        .popover(isPresented: $open.value, arrowEdge: .top) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(model.voices) { v in
-                        Button {
-                            open.value = false
-                            model.setSpeakerVoice(speaker, v.id)
-                        } label: {
-                            HStack(spacing: 8) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(v.name)
-                                        .font(uiFont(13, .semibold))
-                                        .foregroundColor(Palette.ink)
-                                    Text(model.voiceMeta(v))
-                                        .font(uiFont(11))
-                                        .foregroundColor(Palette.ink3)
-                                }
-                                Spacer(minLength: 8)
-                                if v.id == currentId {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(Palette.green)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(v.id == currentId ? Palette.green.opacity(0.16) : Color.clear)
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(8)
-            }
-            .frame(width: 250, height: 360)
-        }
-    }
-}

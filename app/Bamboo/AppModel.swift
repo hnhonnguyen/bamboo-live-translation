@@ -651,13 +651,11 @@ final class AppModel: ObservableObject {
         update { $0.voice = voice }
     }
 
-    /// Effective VietTiny voice for speaker 1/2, accounting for defaults when no override is chosen.
+    /// Effective VietTiny voice for speaker 1/2: speaker 1 uses the main voice, speaker 2 uses the
+    /// chosen voice or a sensible opposite-gender alternative.
     func effectiveSpeakerVoice(_ speaker: Int) -> String {
         let base = settings.voice
-        if speaker == 1 {
-            let chosen = settings.speaker_1_voice
-            return voices.contains(where: { $0.id == chosen }) ? chosen : base
-        }
+        if speaker == 1 { return base }
         if speaker == 2 {
             let chosen = settings.speaker_2_voice
             if voices.contains(where: { $0.id == chosen }) { return chosen }
@@ -676,7 +674,11 @@ final class AppModel: ObservableObject {
 
     func setSpeakerVoice(_ speaker: Int, _ voiceId: String) {
         update { s in
-            if speaker == 1 { s.speaker_1_voice = voiceId } else if speaker == 2 { s.speaker_2_voice = voiceId }
+            if speaker == 1 {
+                s.voice = voiceId
+            } else if speaker == 2 {
+                s.speaker_2_voice = voiceId
+            }
         }
     }
 

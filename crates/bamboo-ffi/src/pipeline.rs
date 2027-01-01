@@ -1329,13 +1329,7 @@ fn resolved_speaker_voice(base: &str, speaker: Option<u32>, multi: bool, setting
         return base.to_string();
     }
     match speaker.unwrap_or(1) {
-        1 => {
-            if viet_voice(&settings.speaker_1_voice).is_some() {
-                settings.speaker_1_voice.clone()
-            } else {
-                base.to_string()
-            }
-        }
+        1 => base.to_string(),
         2 => {
             if viet_voice(&settings.speaker_2_voice).is_some() {
                 settings.speaker_2_voice.clone()
@@ -1744,19 +1738,17 @@ mod tests {
     #[test]
     fn speaker_voice_selection_respects_overrides() {
         let s = Settings {
-            voice: "hai_dang".into(),
-            speaker_1_voice: "truc_ly".into(),
+            voice: "truc_ly".into(),
             speaker_2_voice: "minh_duc".into(),
             ..Default::default()
         };
-        assert_eq!(resolved_speaker_voice("hai_dang", Some(1), true, &s), "truc_ly");
-        assert_eq!(resolved_speaker_voice("hai_dang", Some(2), true, &s), "minh_duc");
-        assert_eq!(resolved_speaker_voice("hai_dang", Some(1), false, &s), "hai_dang");
-        assert_eq!(resolved_speaker_voice("hai_dang", Some(2), false, &s), "hai_dang");
+        assert_eq!(resolved_speaker_voice("truc_ly", Some(1), true, &s), "truc_ly");
+        assert_eq!(resolved_speaker_voice("truc_ly", Some(2), true, &s), "minh_duc");
+        assert_eq!(resolved_speaker_voice("truc_ly", Some(2), false, &s), "truc_ly");
         let empty = Settings { voice: "hai_dang".into(), ..Default::default() };
         assert_eq!(resolved_speaker_voice("hai_dang", Some(1), true, &empty), "hai_dang");
         assert_eq!(resolved_speaker_voice("hai_dang", Some(2), true, &empty), "truc_ly");
-        let bad = Settings { speaker_1_voice: "bad".into(), ..Default::default() };
-        assert_eq!(resolved_speaker_voice("hai_dang", Some(1), true, &bad), "hai_dang");
+        let bad = Settings { speaker_2_voice: "bad".into(), ..Default::default() };
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(2), true, &bad), "truc_ly");
     }
 }

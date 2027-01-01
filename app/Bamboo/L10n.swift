@@ -360,12 +360,10 @@ enum L10n {
         // MARK: Speakers / diarization
         "Người nói {0}": "Speaker {0}",
         "Giọng đọc riêng theo người nói": "Different voice per speaker",
-        "Phiên có 2 người nói sẽ được đọc bằng giọng khác nhau cho từng người (khi hoàn thiện phiên).":
-            "Sessions with 2 speakers are dubbed with a different voice for each person when finalized.",
+        "Phiên có 2 người nói sẽ được đọc bằng giọng khác nhau cho từng người (khi hoàn thiện phiên). Chọn giọng cho từng người trong khung Đọc thành tiếng.":
+            "Sessions with 2 speakers are dubbed with a different voice for each person when finalized. Choose each speaker's voice in the Text-to-speech pane.",
         "Giọng cho từng người nói": "Voice for each speaker",
         "Chọn giọng đọc cho người nói {0}": "Choose the voice for Speaker {0}",
-        "Chỉ áp dụng cho phiên hoàn thiện có 2 người nói (VietTiny-TTS). Với giọng hệ thống macOS, app tự chọn giọng khác nếu có.":
-            "Only applies to finalized sessions with 2 speakers (VietTiny-TTS). For macOS system voices, the app picks another voice when available.",
         "{0} giọng theo người nói": "{0} voices by speaker",
 
         // MARK: Stage components
