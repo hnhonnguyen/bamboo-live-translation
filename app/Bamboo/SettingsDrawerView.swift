@@ -297,7 +297,26 @@ struct SettingsDrawerView: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
                 .glassInset(radius: 12, tint: Palette.insetFill, border: Palette.insetBorder)
-                .padding(.vertical, 10)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Log chẩn đoán latency"))
+                        .font(uiFont(13.5, .semibold))
+                        .foregroundColor(Palette.ink)
+                    Text(LatencyLog.fileURL.path)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(Palette.ink3)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                Spacer(minLength: 8)
+                MiniButton(title: L("Hiện trong Finder"), systemImage: "folder") {
+                    model.openLatencyLog()
+                }
+            }
+            .padding(.vertical, 10)
             rowDivider()
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {

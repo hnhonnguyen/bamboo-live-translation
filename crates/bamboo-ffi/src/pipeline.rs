@@ -386,6 +386,15 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
                     cancel,
                 });
                 last_started = Some(Instant::now());
+                crate::latency::log(
+                    "preview.start",
+                    &format!(
+                        "source_chars={} settle_ms={} since_last_start_ms={}",
+                        src.chars().count(),
+                        since_partial.as_millis(),
+                        if since_start < Duration::from_secs(3600) { since_start.as_millis() } else { 0 }
+                    ),
+                );
                 break src;
             }
         };
@@ -394,11 +403,14 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
             let f = inner.in_flight.as_ref().unwrap();
             (f.norm.clone(), f.target.clone(), f.cancel.clone())
         };
+        let t_prev = Instant::now();
         let result = translate_preview_text(&state, &source, &target, &cancel);
         let mut final_view: Option<(String, String, &'static str, Option<String>)> = None;
+        let mut preview_cancelled = false;
         {
             let mut inner = state.preview.inner.lock().unwrap();
             let was_cancelled = cancel.load(Ordering::Relaxed);
+            preview_cancelled = was_cancelled;
             let inflight_text = inner.in_flight.take().map(|f| f.text).unwrap_or_default();
             inner.last_attempt_norm = norm.clone();
             if !was_cancelled && inner.open && inner.session_gen == gen {
@@ -432,6 +444,16 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
             }
             state.preview.cv.notify_all();
         }
+        crate::latency::log(
+            "preview.result",
+            &format!(
+                "ms={} cancelled={} source_chars={} shown={}",
+                t_prev.elapsed().as_millis(),
+                preview_cancelled,
+                source.chars().count(),
+                final_view.is_some()
+            ),
+        );
         if let Some((src, text, status, error)) = final_view {
             emit_preview(&state, &src, &text, status, error);
         }
@@ -492,6 +514,9 @@ fn translate_job_mt(state: &Arc<AppState>, job_id: &str) -> MtOutcome {
         }
     };
     let settings = state.settings_snapshot();
+    let mt_sid = job.session_id.clone().unwrap_or_default();
+    let mt_live = job.live;
+    let mt_chars = text.chars().count();
     state.modify_job(job_id, |j| {
         j.mt = StepView::running();
         j.tts = TtsView::pending();
@@ -505,14 +530,28 @@ fn translate_job_mt(state: &Arc<AppState>, job_id: &str) -> MtOutcome {
     params.temperature = settings.mt_temperature;
     params.max_tokens = settings.max_new_tokens;
 
+    let t_mt = std::time::Instant::now();
     // One llama.cpp context at a time.
     let mut slot = state.mt.lock().unwrap();
+    let lock_wait_ms = t_mt.elapsed().as_millis();
+    crate::latency::log(
+        "mt.start",
+        &format!("job={job_id} sid={mt_sid} live={mt_live} lock_wait_ms={lock_wait_ms} chars={mt_chars}"),
+    );
+    let mut first_delta = true;
     let result: Result<String, String> = match ensure_mt_loaded(&mut slot, &model_path) {
         Ok(engine) => {
             // Coalesce token deltas: append silently and emit a snapshot at most ~12 times/second
             // (one event per token would re-render the whole UI at token rate).
             let mut last_emit = std::time::Instant::now() - std::time::Duration::from_millis(120);
             let mut on_delta = |d: &str| {
+                if first_delta {
+                    first_delta = false;
+                    crate::latency::log(
+                        "mt.first_delta",
+                        &format!("job={job_id} sid={mt_sid} ms={}", t_mt.elapsed().as_millis()),
+                    );
+                }
                 state.mutate_job_silent(job_id, |j| {
                     j.mt.text.push_str(d);
                 });
@@ -527,6 +566,14 @@ fn translate_job_mt(state: &Arc<AppState>, job_id: &str) -> MtOutcome {
     };
     drop(slot);
     state.cancels.lock().unwrap().remove(job_id);
+    crate::latency::log(
+        "mt.done",
+        &format!(
+            "job={job_id} sid={mt_sid} live={mt_live} ms={} ok={}",
+            t_mt.elapsed().as_millis(),
+            result.is_ok()
+        ),
+    );
 
     match result {
         Ok(full) => {
@@ -599,14 +646,29 @@ impl Drop for LiveOrderGuard<'_> {
 /// translate normally. Blocks the calling thread. Jobs are strictly ordered by commit sequence so
 /// newer sentences never overtake older ones in TTS synthesis / playback.
 pub fn translate_live_job(state: &Arc<AppState>, job_id: &str, seq: u64) {
+    let t_wait = Instant::now();
     let _order = LiveOrderGuard::wait(state, seq);
+    crate::latency::log(
+        "live.order_ready",
+        &format!("job={job_id} seq={seq} wait_ms={}", t_wait.elapsed().as_millis()),
+    );
     let outcome = {
         let _guard = FinalWaitGuard::new(state);
         let job = state.job(job_id);
         let text = job.as_ref().map(|j| j.asr.text.trim().to_string()).unwrap_or_default();
         let tgt = job.as_ref().map(|j| j.tgt_lang.clone()).unwrap_or_default();
         if !text.is_empty() {
-            if let Some(mt_text) = state.preview.take_for_final(&text, &tgt, Duration::from_millis(700)) {
+            let t_reuse = Instant::now();
+            let reused = state.preview.take_for_final(&text, &tgt, Duration::from_millis(700));
+            crate::latency::log(
+                "live.mt_reuse",
+                &format!(
+                    "job={job_id} wait_ms={} hit={}",
+                    t_reuse.elapsed().as_millis(),
+                    reused.is_some()
+                ),
+            );
+            if let Some(mt_text) = reused {
                 state.modify_job(job_id, |j| {
                     j.mt = StepView::done(mt_text);
                     j.tts = TtsView::pending();
@@ -730,6 +792,11 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
     let speaker = state.job(job_id).and_then(|j| j.speaker);
     let settings = state.settings_snapshot();
     let (live_voice, say_index) = resolve_live_voice(voice, speaker, tgt, &settings);
+    let t_tts = Instant::now();
+    crate::latency::log(
+        "tts.start",
+        &format!("job={job_id} sid={sid} speaker={:?} chars={} voice={} say_idx={}", speaker, text.chars().count(), live_voice, say_index),
+    );
     let wav_path = state.paths.audio_dir().join(format!("session-{sid}-tts.wav"));
     let wav_path_s = wav_path.display().to_string();
     let sentences = split_sentences(text);
@@ -738,7 +805,8 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
     let mut voice_name = String::new();
     let mut job_samples: usize = 0;
     let mut last_total_ms: u64 = 0;
-    for sentence in sentences {
+    for (sent_index, sentence) in sentences.into_iter().enumerate() {
+        let t_sent = Instant::now();
         let synth = synthesize_blocking(state, &sentence, tgt, &live_voice, say_index).or_else(|e| {
             if live_voice != voice || say_index > 0 {
                 synthesize_blocking(state, &sentence, tgt, voice, 0).map_err(|_| e)
@@ -749,6 +817,7 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
         let (pcm, eng, vn) = match synth {
             Ok(v) => v,
             Err(e) => {
+                crate::latency::log("tts.error", &format!("job={job_id} sid={sid} ms={} error={}", t_tts.elapsed().as_millis(), e.replace(' ', "_")));
                 state.modify_job(job_id, |j| {
                     j.tts = TtsView::error(e);
                     j.audio_path = None;
@@ -757,6 +826,15 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
                 return;
             }
         };
+        crate::latency::log(
+            "tts.sentence",
+            &format!(
+                "job={job_id} sid={sid} index={sent_index} synth_ms={} audio_ms={} voice={}",
+                t_sent.elapsed().as_millis(),
+                ms_of_samples(pcm.len()),
+                vn.replace(' ', "_")
+            ),
+        );
         if cues.is_empty() {
             engine = eng;
             voice_name = vn;
@@ -817,6 +895,17 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
         return;
     }
     let duration_ms = ms_of_samples(job_samples);
+    crate::latency::log(
+        "tts.ready",
+        &format!(
+            "job={job_id} sid={sid} speaker={:?} ms={} audio_ms={} cues={} voice={}",
+            speaker,
+            t_tts.elapsed().as_millis(),
+            duration_ms,
+            cues.len(),
+            voice_name.replace(' ', "_")
+        ),
+    );
     state.modify_job(job_id, |j| {
         j.tts = TtsView {
             status: StepStatus::Done,
@@ -1382,7 +1471,12 @@ pub fn live_speaker_for(
         e = len;
     }
     let sid = std::ffi::CString::new(session_id).ok()?;
+    let t_diar = Instant::now();
     let spk = (hook.callback)(sid.as_ptr(), utterance[s..e].as_ptr(), e - s, hook.userdata as *mut std::ffi::c_void);
+    crate::latency::log(
+        "live.speaker",
+        &format!("sid={session_id} speaker={spk} samples={} ms={}", e - s, t_diar.elapsed().as_millis()),
+    );
     if spk > 0 {
         Some(spk as u32)
     } else {
@@ -1550,6 +1644,8 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
     let cancel_key = format!("finalize:{session_id}");
     state.cancels.lock().unwrap().insert(cancel_key.clone(), cancel.clone());
     emit_finalize(&state, session_id, "started", None);
+    let t_fin = Instant::now();
+    crate::latency::log("finalize.start", &format!("sid={session_id} turn={target_turn}"));
 
     let outcome: Result<Option<Vec<Job>>, String> = (|| {
         let deadline = Instant::now() + Duration::from_secs(180);
@@ -1583,7 +1679,12 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
             return Err("Tệp âm thanh rỗng hoặc không giải mã được".into());
         }
 
+        let t_asr = Instant::now();
         let (source_text, mut source_cues, detected) = final_transcribe(&state, &first, &pcm)?;
+        crate::latency::log(
+            "finalize.asr",
+            &format!("sid={session_id} ms={} cues={}", t_asr.elapsed().as_millis(), source_cues.len()),
+        );
         if source_text.trim().is_empty() {
             return Err("Không nhận dạng được giọng nói trong tệp".into());
         }
@@ -1592,7 +1693,13 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
         }
 
         // Speaker diarization over the full recording (CoreML host callback; optional).
-        if let Some(speakers) = host_diarize(&state, &src_path, &source_cues) {
+        let t_diar = Instant::now();
+        let diarized = host_diarize(&state, &src_path, &source_cues);
+        crate::latency::log(
+            "finalize.diarize",
+            &format!("sid={session_id} ms={} ok={}", t_diar.elapsed().as_millis(), diarized.is_some()),
+        );
+        if let Some(speakers) = diarized {
             for (i, cue) in source_cues.iter_mut().enumerate() {
                 cue.speaker = speakers.get(i).copied();
             }
@@ -1601,7 +1708,12 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
             return Ok(None);
         }
 
+        let t_mt = Instant::now();
         let translation = final_translate(&state, &source_text, &first.tgt_lang, &cancel)?;
+        crate::latency::log(
+            "finalize.mt",
+            &format!("sid={session_id} ms={} chars={}", t_mt.elapsed().as_millis(), translation.chars().count()),
+        );
         if translation.trim().is_empty() {
             return Err("Model không trả về bản dịch".into());
         }
@@ -1630,6 +1742,7 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
         let mut session_audio_ms: Option<u64> = None;
 
         let is_viettiny = find_lang(&first.tgt_lang).map(|l| l.tts == TtsBackend::VietTiny).unwrap_or(false);
+        let t_tts = Instant::now();
         if settings.tts_enabled {
             let mut combined: Vec<f32> = Vec::new();
             for group in groups.iter_mut() {
@@ -1683,6 +1796,10 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
             }
             let total_ms = ms_of_samples(combined.len());
             write_wav(&wav_path, &combined, TTS_RATE).map_err(err_str)?;
+            crate::latency::log(
+                "finalize.tts",
+                &format!("sid={session_id} ms={} audio_ms={} groups={}", t_tts.elapsed().as_millis(), total_ms, groups.len()),
+            );
             session_audio_path = Some(wav_path.display().to_string());
             session_audio_ms = Some(total_ms);
         } else {
@@ -1745,17 +1862,38 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
     match outcome {
         Ok(Some(jobs)) => {
             let wrote_tts = jobs.iter().any(|j| j.tts.status == StepStatus::Done);
+            let job_count = jobs.len();
             if state.replace_session_jobs(session_id, jobs) {
+                crate::latency::log(
+                    "finalize.done",
+                    &format!("sid={session_id} state=done total_ms={} jobs={job_count}", t_fin.elapsed().as_millis()),
+                );
                 emit_finalize(&state, session_id, "done", None);
             } else {
                 if wrote_tts {
                     let _ = std::fs::remove_file(state.paths.audio_dir().join(format!("session-{session_id}-tts.wav")));
                 }
+                crate::latency::log(
+                    "finalize.done",
+                    &format!("sid={session_id} state=skipped total_ms={}", t_fin.elapsed().as_millis()),
+                );
                 emit_finalize(&state, session_id, "skipped", None);
             }
         }
-        Ok(None) => emit_finalize(&state, session_id, "skipped", None),
-        Err(e) => emit_finalize(&state, session_id, "error", Some(e)),
+        Ok(None) => {
+            crate::latency::log(
+                "finalize.done",
+                &format!("sid={session_id} state=skipped total_ms={}", t_fin.elapsed().as_millis()),
+            );
+            emit_finalize(&state, session_id, "skipped", None);
+        }
+        Err(e) => {
+            crate::latency::log(
+                "finalize.done",
+                &format!("sid={session_id} state=error total_ms={} error={}", t_fin.elapsed().as_millis(), e.replace(' ', "_")),
+            );
+            emit_finalize(&state, session_id, "error", Some(e));
+        }
     }
 }
 
@@ -1809,6 +1947,18 @@ pub fn on_live_commit(
         speaker,
     };
     let id = job.id.clone();
+    crate::latency::log(
+        "live.commit",
+        &format!(
+            "sid={} job={} speaker={:?} start_ms={} end_ms={} chars={}",
+            job.session_id.clone().unwrap_or_default(),
+            id,
+            speaker,
+            start_ms,
+            end_ms,
+            job.asr.text.chars().count()
+        ),
+    );
     state.insert_job(job);
     let state2 = state.clone();
     let id2 = id.clone();

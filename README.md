@@ -125,6 +125,7 @@ App bundle được link **tĩnh** (`libbamboo_ffi.a`), không phụ thuộc th�
 | `…/audio/session-<id>-src.wav` | Bản ghi gốc phiên nghe (16 kHz) |
 | `…/audio/session-<id>-tts.wav` | TTS gộp cả phiên nghe (24 kHz) |
 | `…/models/` | Hy-MT2 GGUF, gói TinyASR + VAD/TinyPar/TinyLID, VietTiny-TTS |
+| `…/logs/latency.log` | Log chẩn đoán latency (audio vào → nhận dạng → dịch → TTS → phát), tự xoay vòng 5 MB |
 
 Đặt `BAMBOO_DATA_DIR` để dùng thư mục dữ liệu khác khi test.
 

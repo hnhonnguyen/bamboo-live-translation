@@ -255,6 +255,8 @@ enum L10n {
         "Giới hạn token sinh ra cho mỗi đoạn (64–4096).": "Token limit generated per segment (64–4096).",
         "Dữ liệu": "Data",
         "Lưu trên máy": "Stored locally",
+        "Log chẩn đoán latency": "Latency diagnostics log",
+        "Hiện trong Finder": "Reveal in Finder",
         "Xoá toàn bộ lịch sử": "Clear all history",
         "Xoá các lượt dịch đã lưu và tệp âm thanh đã tạo.": "Delete saved translations and generated audio files.",
         "Xác nhận xoá": "Confirm delete",

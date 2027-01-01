@@ -151,6 +151,10 @@ final class AudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if let cur = current, cur.id == id, abs(cur.startMs - startMs) < 1 { return }
         if queue.contains(where: { $0.id == id && abs($0.startMs - startMs) < 1 }) { return }
         let item = PlaybackItem(id: id, url: url, startMs: startMs, endMs: endMs, label: label)
+        let willQueue = !(current == nil || player == nil)
+        LatencyLog.log("play.enqueue", [
+            "id": id, "start_ms": Int(startMs), "end_ms": Int(endMs), "queued": willQueue,
+        ])
         if current == nil || player == nil {
             current = item
             startCurrent()
@@ -224,6 +228,10 @@ final class AudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             positionMs = 0
             filePositionMs = start
             p.play()
+            LatencyLog.log("play.start", [
+                "id": item.id, "start_ms": Int(start), "end_ms": Int(end),
+                "duration_ms": Int(max(0, end - start)), "rate": Double(rate),
+            ])
             let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
                 self?.tick()
             }

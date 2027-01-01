@@ -125,6 +125,7 @@ The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend 
 | `…/audio/session-<id>-src.wav` | Original recording of a listening session (16 kHz) |
 | `…/audio/session-<id>-tts.wav` | Combined TTS for a listening session (24 kHz) |
 | `…/models/` | Hy-MT2 GGUF, TinyASR packs + VAD/TinyPar/TinyLID, VietTiny-TTS |
+| `…/logs/latency.log` | Latency diagnostics log (audio in → ASR → MT → TTS → playback), rotates at 5 MB |
 
 Set `BAMBOO_DATA_DIR` to use a different data directory for testing.
 

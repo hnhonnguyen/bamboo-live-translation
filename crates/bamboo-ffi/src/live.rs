@@ -15,7 +15,7 @@ use serde::Serialize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tinyasr::{Models, Vad, VadState, Word};
 
 pub enum LiveMsg {
@@ -92,6 +92,13 @@ pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), Strin
         let tgt_code = settings.target_lang.clone();
         let voice = settings.voice.clone();
         let beam = settings.live_beam as usize;
+        crate::latency::log(
+            "live.start",
+            &format!(
+                "sid={} src={} tgt={} beam={} auto={} tts={} multi_voice={} voice={}",
+                session_id, settings.source_lang, tgt_code, beam, auto, settings.tts_enabled, settings.tts_multi_voice, voice
+            ),
+        );
         let thread_sid = session_id.clone();
         let spawned = std::thread::Builder::new()
             .name("bamboo-live".into())
@@ -432,6 +439,11 @@ impl AutoLive {
         if p > VAD_ON {
             let pre = std::mem::take(&mut self.pre_roll);
             let start_sample = chunk_start.saturating_sub(pre.len() as u64);
+            let sid = self.state.live_session_id.lock().unwrap().clone().unwrap_or_default();
+            crate::latency::log(
+                "live.segment_start",
+                &format!("sid={sid} at_ms={} pre_roll_ms={}", chunk_start * 1000 / ASR_RATE as u64, pre.len() as u64 * 1000 / ASR_RATE as u64),
+            );
             let mut buf = Vec::with_capacity(pre.len() + chunk.len());
             buf.extend_from_slice(&pre);
             buf.extend_from_slice(chunk);
@@ -501,6 +513,18 @@ impl AutoLive {
     }
 
     fn finish_segment(&mut self, seg: AutoSeg) {
+        let t_finish = Instant::now();
+        let finish_sid = self.state.live_session_id.lock().unwrap().clone().unwrap_or_default();
+        crate::latency::log(
+            "live.segment_finish",
+            &format!(
+                "sid={finish_sid} voiced_ms={} buf_ms={} quiet_ms={} voiced_samples={}",
+                seg.voiced as u64 * 1000 / ASR_RATE as u64,
+                seg.buf.len() as u64 * 1000 / ASR_RATE as u64,
+                seg.quiet as u64 * 1000 / ASR_RATE as u64,
+                seg.voiced
+            ),
+        );
         if seg.voiced < MIN_SPEECH {
             if let Some(st) = seg.stream {
                 let _ = st.tx.send(StreamCmd::Finish);
@@ -511,11 +535,26 @@ impl AutoLive {
             emit_partial(&self.state, String::new(), None);
             return;
         }
+        let t_stream = Instant::now();
         let stream_result = seg.stream.map(|st| {
             let _ = st.tx.send(StreamCmd::Finish);
             let res = st.rx.recv_timeout(Duration::from_secs(8)).ok();
             (st.lang, st.prob, res)
         });
+        let stream_commits = stream_result
+            .as_ref()
+            .and_then(|(_, _, res)| res.as_ref())
+            .map(|r| (r.commits.len(), r.error.is_some()))
+            .unwrap_or((0, true));
+        crate::latency::log(
+            "live.stream_done",
+            &format!(
+                "sid={finish_sid} wait_ms={} commits={} err={}",
+                t_stream.elapsed().as_millis(),
+                stream_commits.0,
+                stream_commits.1
+            ),
+        );
         let (chosen, job_src, detected): (Option<(String, f32)>, String, Option<String>) = match &self.mode {
             AutoLiveMode::Fixed { lang, src_code, .. } => (Some((lang.clone(), 1.0)), src_code.clone(), None),
             AutoLiveMode::Auto { .. } => {
@@ -645,13 +684,21 @@ fn run_live_session(
         seg: None,
     };
     let mut writer = write_session_writer(state, session_id);
+    let mut first_audio = true;
     loop {
         match rx.recv() {
             Ok(LiveMsg::Audio(pcm)) => {
+                if first_audio {
+                    first_audio = false;
+                    crate::latency::log("live.audio_first", &format!("sid={session_id} samples={}", pcm.len()));
+                }
                 write_pcm(&mut writer, &pcm);
                 live.push(&pcm);
             }
-            Ok(LiveMsg::Stop) => break,
+            Ok(LiveMsg::Stop) => {
+                crate::latency::log("live.audio_stop", &format!("sid={session_id}"));
+                break;
+            }
             Err(_) => break,
         }
     }

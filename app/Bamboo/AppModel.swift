@@ -377,6 +377,7 @@ final class AppModel: ObservableObject {
             version = b.version
             jobs = b.history
             booted = true
+            LatencyLog.log("app.ready", ["version": b.version, "data": b.data_dir])
             refreshMissing()
         } catch {
             booted = true
@@ -411,6 +412,19 @@ final class AppModel: ObservableObject {
         switch name {
         case "job-update":
             guard let job = try? decoder.decode(Job.self, from: payload) else { return }
+            let previousJob = jobs.first(where: { $0.id == job.id })
+            if job.mt.status == .done && previousJob?.mt.status != .done {
+                LatencyLog.log("event.mt_done", [
+                    "job": job.id, "sid": job.session_id ?? "", "speaker": job.speaker ?? 0, "finalized": job.finalized == true,
+                ])
+            }
+            if job.tts.status == .done && previousJob?.tts.status != .done {
+                LatencyLog.log("event.tts_ready", [
+                    "job": job.id, "sid": job.session_id ?? "", "speaker": job.speaker ?? 0,
+                    "finalized": job.finalized == true, "voice": job.tts.voice ?? "",
+                    "cues": (job.tts_cues ?? []).count,
+                ])
+            }
             // A finalized full-session job replaces every interim live sentence of that session.
             if job.finalized == true, let sid = job.session_id {
                 // Remove only the interim (non-finalized) live sentences; keep sibling finalized rows.
@@ -470,6 +484,7 @@ final class AppModel: ObservableObject {
 
         case "live-state":
             guard let s = try? decoder.decode(LiveStateEvent.self, from: payload) else { return }
+            LatencyLog.log("live.state", ["active": s.active, "sid": s.session_id ?? "", "error": s.error ?? ""])
             liveStarting = false
             if s.active {
                 liveActive = true
@@ -522,6 +537,7 @@ final class AppModel: ObservableObject {
 
         case "session-finalize":
             if let f = try? decoder.decode(FinalizeStateEvent.self, from: payload) {
+                LatencyLog.log("session_finalize", ["sid": f.session_id, "state": f.state, "error": f.error ?? ""])
                 switch f.state {
                 case "started":
                     finalizingSessions.insert(f.session_id)
@@ -558,6 +574,10 @@ final class AppModel: ObservableObject {
             // Queue the new sentence after the ones still being spoken — every sentence is read completely.
             for i in oldCount..<cues.count {
                 let cue = cues[i]
+                LatencyLog.log("autoplay.enqueue", [
+                    "sid": sid, "job": job.id, "speaker": job.speaker ?? 0,
+                    "voice": job.tts.voice ?? "", "cue_start_ms": cue.start_ms, "cue_end_ms": cue.end_ms,
+                ])
                 player.enqueue(
                     id: "session:\(sid)",
                     url: URL(fileURLWithPath: path),
@@ -589,6 +609,7 @@ final class AppModel: ObservableObject {
                 systemAudioHeard = false
                 try systemCapture.start(includePids: app.pids)
             }
+            LatencyLog.log("capture.start", ["kind": inputSourceKind, "label": inputSourceCaption])
             return nil
         } catch {
             switch source {
@@ -849,6 +870,12 @@ final class AppModel: ObservableObject {
         } catch {
             toast(.error, error.localizedDescription)
         }
+    }
+
+    /// Reveal the latency diagnostics log file in Finder (creating it if needed).
+    func openLatencyLog() {
+        LatencyLog.ensureFile()
+        NSWorkspace.shared.activateFileViewerSelecting([LatencyLog.fileURL])
     }
 
     // MARK: - Export (audio gốc / audio lồng tiếng / SRT)
