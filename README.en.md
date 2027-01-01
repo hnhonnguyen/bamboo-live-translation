@@ -165,7 +165,7 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli app history --limit 10
 ```
 
-You can also send JSON directly to the socket, or use `--socket /path/to.sock` / `BAMBOO_BRIDGE_SOCKET`. Microphone and System Audio Recording permissions still belong to the app and are granted by macOS; the bridge does not bypass them.
+You can also send JSON directly to the socket, or use `--socket` (before `app`) / `BAMBOO_BRIDGE_SOCKET`. Microphone and System Audio Recording permissions still belong to the app and are granted by macOS; the bridge does not bypass them.
 
 ## Models & Licenses
 

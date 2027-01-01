@@ -165,7 +165,7 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli app history --limit 10
 ```
 
-Có thể gửi JSON trực tiếp vào socket, hoặc dùng `--socket /duong/dan.sock` / `BAMBOO_BRIDGE_SOCKET`. Quyền Microphone và System Audio Recording vẫn do macOS cấp cho app; cầu nối không vượt quyền đó.
+Có thể gửi JSON trực tiếp vào socket, hoặc dùng `--socket` (đặt trước `app`) / `BAMBOO_BRIDGE_SOCKET`. Quyền Microphone và System Audio Recording vẫn do macOS cấp cho app; cầu nối không vượt quyền đó.
 
 ## Model & giấy phép
 
