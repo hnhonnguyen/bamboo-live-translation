@@ -395,6 +395,10 @@ final class AppModel: ObservableObject {
         switch name {
         case "job-update":
             guard let job = try? decoder.decode(Job.self, from: payload) else { return }
+            // A finalized full-session job replaces every interim live sentence of that session.
+            if job.finalized == true, let sid = job.session_id {
+                jobs.removeAll { $0.session_id == sid && $0.id != job.id }
+            }
             if let idx = jobs.firstIndex(where: { $0.id == job.id }) {
                 let old = jobs[idx]
                 jobs[idx] = job

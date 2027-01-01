@@ -29,9 +29,15 @@ final class RustCore {
               let name = obj["event"] as? String
         else { return }
         let payload: Data
-        if let payloadObj = obj["payload"], JSONSerialization.isValidJSONObject(payloadObj),
-           let d = try? JSONSerialization.data(withJSONObject: payloadObj) {
-            payload = d
+        if let payloadObj = obj["payload"] {
+            // `.fragmentsAllowed` is required for scalar payloads such as the job id string
+            // emitted by "job-remove"; plain isValidJSONObject rejects top-level strings.
+            if (JSONSerialization.isValidJSONObject(payloadObj) || payloadObj is String || payloadObj is NSNumber || payloadObj is NSNull),
+               let d = try? JSONSerialization.data(withJSONObject: payloadObj, options: [.fragmentsAllowed]) {
+                payload = d
+            } else {
+                payload = Data("{}".utf8)
+            }
         } else {
             payload = Data("{}".utf8)
         }
