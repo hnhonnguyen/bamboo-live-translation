@@ -101,6 +101,75 @@ func writeWav16(_ samples: [Float], sampleRate: Int, to url: URL) throws {
     try data.write(to: url, options: .atomic)
 }
 
+/// Place translated cues on the ORIGINAL source timeline (pair by index when counts match,
+/// otherwise distribute proportionally across the original span).
+func alignCuesToSource(sourceCues: [Cue], ttsCues: [Cue]) -> [Cue] {
+    let scues = sourceCues.sorted { $0.start_ms < $1.start_ms }
+    let tcues = ttsCues.sorted { $0.start_ms < $1.start_ms }
+    guard !tcues.isEmpty else { return [] }
+    guard !scues.isEmpty else { return tcues }
+    let gapMs = 60
+    var out: [Cue] = []
+    var prevEndMs = 0
+    let firstSrc = scues.first!.start_ms
+    let lastSrc = max(scues.last!.end_ms, firstSrc + 1)
+    let totalTts = Double(max(tcues.last!.end_ms, 1))
+    for (i, c) in tcues.enumerated() {
+        let dur = max(1, c.end_ms - c.start_ms)
+        let desired: Int
+        if tcues.count == scues.count {
+            desired = scues[i].start_ms
+        } else {
+            desired = firstSrc + Int(Double(c.start_ms) / totalTts * Double(lastSrc - firstSrc))
+        }
+        let start = max(desired, prevEndMs + gapMs)
+        out.append(Cue(start_ms: start, end_ms: start + dur, text: c.text))
+        prevEndMs = start + dur
+    }
+    return out
+}
+
+/// Translated cues for a live session on the original audio timeline (works for interim
+/// sentence jobs and for the single finalized full-session job).
+func syncedCues(session: SessionGroup) -> [Cue] {
+    if session.jobs.count == 1, let job = session.jobs.first, job.finalized == true {
+        return alignCuesToSource(sourceCues: job.source_cues ?? [], ttsCues: job.tts_cues ?? [])
+    }
+    let gapMs = 60
+    var out: [Cue] = []
+    var prevEndMs = 0
+    for job in session.jobs {
+        let tcues = (job.tts_cues ?? []).sorted { $0.start_ms < $1.start_ms }
+        guard let first = tcues.first, let last = tcues.last else { continue }
+        let blockDur = max(1, last.end_ms - first.start_ms)
+        let desired = (job.source_cues ?? []).sorted { $0.start_ms < $1.start_ms }.first?.start_ms ?? (prevEndMs + gapMs)
+        let startMs = max(desired, prevEndMs + gapMs)
+        for c in tcues {
+            let cs = startMs + (c.start_ms - first.start_ms)
+            let ce = max(cs + 1, startMs + (c.end_ms - first.start_ms))
+            out.append(Cue(start_ms: cs, end_ms: ce, text: c.text))
+        }
+        prevEndMs = startMs + blockDur
+    }
+    return out
+}
+
+/// Translated SRT cues on the original audio timeline for any history entry.
+func alignedTranslatedCues(for entry: HistoryEntry) -> [Cue] {
+    if let session = entry.session {
+        let cues = syncedCues(session: session)
+        if !cues.isEmpty { return cues }
+    }
+    if let job = entry.job {
+        let sc = job.source_cues ?? []
+        let tc = job.tts_cues ?? []
+        if !sc.isEmpty && !tc.isEmpty {
+            return alignCuesToSource(sourceCues: sc, ttsCues: tc)
+        }
+    }
+    return entry.ttsCues
+}
+
 /// Build the "sync with SRT" variant of a live session's dubbed audio: each sentence of a job is taken
 /// from the session TTS file (its tts_cues range) and placed at the job's source timestamp. If the dubbed
 /// sentence would overlap the previous one, it starts right after it (60 ms gap) instead.

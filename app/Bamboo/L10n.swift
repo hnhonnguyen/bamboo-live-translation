@@ -317,8 +317,8 @@ enum L10n {
         "KIỂU XUẤT BẢN DỊCH": "TRANSLATION EXPORT MODE",
         "Mỗi câu lồng tiếng đặt vào đúng mốc thời gian của câu gốc (đệm im lặng); SRT bản dịch dùng cùng mốc — khớp video / SRT gốc.":
             "Each dubbed sentence is placed at the original sentence's timestamp (with silence padding); translated SRT uses the same timestamps — matches the source video / SRT.",
-        "Giữ file realtime: các câu nối tiếp nhau như lúc phát; SRT bản dịch khớp thời lượng giọng đọc.":
-            "Keep realtime timing: sentences play back-to-back as spoken; translated SRT matches the dubbed audio duration.",
+        "Giữ file realtime: các câu nối tiếp nhau như lúc phát; SRT bản dịch vẫn dùng mốc thời gian của audio gốc.":
+            "Keep realtime timing: sentences play back-to-back as spoken; translated SRT still uses the original audio timestamps.",
         "XUẤT AUDIO": "EXPORT AUDIO",
         "Audio gốc": "Source audio",
         "Audio lồng tiếng": "Dubbed audio",
@@ -338,7 +338,7 @@ enum L10n {
         "Một tệp WAV cho cả phiên · {0} · câu nối tiếp": "One WAV for the whole session · {0} · sentences back-to-back",
         "Chưa có phụ đề bản dịch": "No translated subtitles yet",
         "{0} câu · mốc thời gian gốc, khớp audio sync": "{0} sentences · original timestamps, matching synced audio",
-        "{0} câu · bản dịch, khớp với giọng đọc realtime": "{0} sentences · translation matching realtime dubbed audio",
+        "{0} câu · bản dịch, mốc thời gian audio gốc": "{0} sentences · translation, original audio timestamps",
         "Giọng hệ thống{0} · {1}": "System voice{0} · {1}",
         "Đang đọc tiếp {0} câu còn lại…": "Continuing with {0} remaining sentences…",
         "Đang tạo giọng đọc…": "Generating speech…",

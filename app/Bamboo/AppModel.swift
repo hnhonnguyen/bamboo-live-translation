@@ -821,7 +821,9 @@ final class AppModel: ObservableObject {
                 toast(.info, L("Chưa có audio lồng tiếng để xuất."))
                 return
             }
-            if sync {
+            // Finalized full-session TTS is always exported aligned to the original audio timeline.
+            let useSync = sync || (entry.session?.finalized == true)
+            if useSync {
                 // Synced variant: dubbed sentences placed on the ORIGINAL timeline (matches the source video/SRT).
                 guard let session = entry.session else {
                     toast(.info, L("Chỉ phiên nghe trực tiếp mới có bản sync theo mốc thời gian gốc."))
@@ -853,18 +855,15 @@ final class AppModel: ObservableObject {
             }
             saveText(srtString(cues), suggestedName: exportName(entry, suffix: "goc", ext: "srt"), title: L("Xuất SRT audio gốc"))
         case .translatedSrt:
+            // Both export versions use timestamps aligned to the ORIGINAL audio timeline.
+            let cues = alignedTranslatedCues(for: entry)
+            guard !cues.isEmpty else {
+                toast(.info, L("Chưa có phụ đề bản dịch cho mục này."))
+                return
+            }
             if sync {
-                guard let session = entry.session, let dub = buildSyncedDub(session: session) else {
-                    toast(.info, L("Chưa đủ dữ liệu để tạo SRT sync (cần bản dịch đã đọc xong)."))
-                    return
-                }
-                saveText(srtString(dub.cues), suggestedName: exportName(entry, suffix: "dich-sync", ext: "srt"), title: L("Xuất SRT audio lồng tiếng (sync)"))
+                saveText(srtString(cues), suggestedName: exportName(entry, suffix: "dich-sync", ext: "srt"), title: L("Xuất SRT audio lồng tiếng (sync)"))
             } else {
-                let cues = entry.ttsCues
-                guard !cues.isEmpty else {
-                    toast(.info, L("Chưa có phụ đề bản dịch cho mục này."))
-                    return
-                }
                 saveText(srtString(cues), suggestedName: exportName(entry, suffix: "dich", ext: "srt"), title: L("Xuất SRT audio lồng tiếng"))
             }
         }

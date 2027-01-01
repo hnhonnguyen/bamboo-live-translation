@@ -889,7 +889,9 @@ struct ExportPopover: View {
 
     var body: some View {
         let canSync = entry.session != nil && !entry.sourceCues.isEmpty
-        let sync = canSync && syncMode.value
+        // Finalized full-session TTS is always exported aligned to the original audio timeline.
+        let forceSync = entry.session?.finalized == true
+        let sync = canSync && (forceSync || syncMode.value)
         let sourceAudioOK = entry.canExportSourceAudio
         let ttsAudioOK: Bool = {
             guard let p = entry.ttsAudioPath else { return false }
@@ -911,7 +913,7 @@ struct ExportPopover: View {
                         .tracking(0.9)
                         .foregroundColor(Palette.ink3)
                     HStack(spacing: 3) {
-                        modePill("Realtime", selected: !sync) { syncMode.value = false }
+                        modePill("Realtime", selected: !sync, enabled: !forceSync) { syncMode.value = false }
                         modePill("Sync SRT", selected: sync) { syncMode.value = true }
                     }
                     .padding(3)
@@ -919,7 +921,7 @@ struct ExportPopover: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Text(sync
                         ? L("Mỗi câu lồng tiếng đặt vào đúng mốc thời gian của câu gốc (đệm im lặng); SRT bản dịch dùng cùng mốc — khớp video / SRT gốc.")
-                        : L("Giữ file realtime: các câu nối tiếp nhau như lúc phát; SRT bản dịch khớp thời lượng giọng đọc."))
+                        : L("Giữ file realtime: các câu nối tiếp nhau như lúc phát; SRT bản dịch vẫn dùng mốc thời gian của audio gốc."))
                         .font(uiFont(11))
                         .lineSpacing(2)
                         .foregroundColor(Palette.ink3)
@@ -980,7 +982,7 @@ struct ExportPopover: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func modePill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func modePill(_ title: String, selected: Bool, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(uiFont(12, .semibold))
@@ -994,6 +996,8 @@ struct ExportPopover: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
     }
 
     private var sourceAudioSubtitle: String {
@@ -1022,7 +1026,7 @@ struct ExportPopover: View {
         if sync {
             return L("{0} câu · mốc thời gian gốc, khớp audio sync", ttsCues.count)
         }
-        return L("{0} câu · bản dịch, khớp với giọng đọc realtime", ttsCues.count)
+        return L("{0} câu · bản dịch, mốc thời gian audio gốc", ttsCues.count)
     }
 }
 

@@ -36,7 +36,7 @@ Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device**
 - **Hoàn thiện toàn phiên khi dừng** — app tự động chạy finalize trên toàn bộ audio đã ghi để nhận dạng và dịch lại trọn ngữ cảnh, rồi cập nhật lịch sử, audio lồng tiếng và phụ đề.
 - **Đọc thành tiếng liền mạch** theo hàng đợi, không cắt ngang câu đang đọc; thanh trượt tốc độ 0.25×–3× với các mốc snap 0.25×.
 - **Lịch sử theo phiên** — xem lại toàn bộ hội thoại và nghe lại bản lồng tiếng.
-- **Xuất audio và phụ đề SRT** — hỗ trợ cả bản realtime lẫn bản khớp mốc thời gian gốc (Sync SRT).
+- **Xuất audio và phụ đề SRT** — phụ đề SRT luôn dùng mốc thời gian của audio gốc; hỗ trợ cả bản realtime lẫn bản khớp mốc thời gian gốc (Sync SRT); TTS của phiên đã finalize cũng được xuất khớp mốc audio gốc.
 - **3 giao diện**: Sáng, Tối và Trong suốt.
 - **Giao diện song ngữ** — chuyển Tiếng Việt / English trong Cài đặt.
 - **Quản lý model ngay trong app** — tải, cập nhật và chọn model dễ dàng.
