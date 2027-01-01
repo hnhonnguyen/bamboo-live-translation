@@ -112,6 +112,7 @@ The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend 
 | `crates/bamboo-core/` | Pure Rust engines: ASR, MT, TTS, audio, languages, model paths |
 | `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
 | `crates/bamboo-cli/` | Development CLI: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
+| `crates/bamboo-mcp/` | MCP stdio server (`bamboo-mcp`): on-device tools for agents |
 | `vendor/tinyasr/`, `vendor/viettiny/` | TinyASR and VietTiny-TTS (Apache-2.0, Rust ports) |
 | `scripts/` | Build app/DMG, fetch models, generate icons, Homebrew release |
 
@@ -145,6 +146,35 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli mt --to vi "Hello, how are you?"
 ./target/release/bamboo-cli pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
 ```
+
+## MCP server (`bamboo-mcp`)
+
+The Homebrew install bundles a **`bamboo-mcp`** command (MCP stdio server, JSON-RPC over stdin/stdout). It runs standalone, fully on-device, shares the model directory with the app (`BAMBOO_DATA_DIR` or `~/Library/Application Support/com.bamboo.livetranslation/models`), needs no running app and opens no network port.
+
+MCP client configuration (Claude Desktop, Codex, OpenCode…):
+
+```json
+{
+  "mcpServers": {
+    "bamboo": {
+      "command": "bamboo-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+From source: `make mcp` → `./target/release/bamboo-mcp` (or `/opt/homebrew/bin/bamboo-mcp` after installing the Homebrew cask).
+
+| Tool | Purpose |
+|---|---|
+| `bamboo_status` | Check installed models, 38 supported language codes, VietTiny voices and macOS `say` voices |
+| `bamboo_transcribe` | Transcribe an audio file (WAV/MP3/M4A/FLAC/MP4…) with TinyASR, fixed language or `auto`; returns transcript + timestamps |
+| `bamboo_translate` | Translate text into 38 languages with Hy-MT2 (long text chunked automatically) |
+| `bamboo_synthesize` | Synthesize a WAV file with VietTiny-TTS (vi/en) or macOS `say` voices |
+| `bamboo_pipeline` | Full file pipeline: audio → transcript → translation → dubbed WAV |
+
+The MCP server handles files/text through the on-device models only; it does not control the UI or capture microphone/system audio directly (use the app for live listening sessions).
 
 ## Models & Licenses
 

@@ -15,9 +15,9 @@ else
   SWIFT_OPT="-O -whole-module-optimization"
 fi
 
-echo "==> [1/4] Rust core (bamboo-ffi, $MODE)"
+echo "==> [1/4] Rust core (bamboo-ffi + bamboo-mcp, $MODE)"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-cargo build $CARGO_FLAGS -p bamboo-ffi
+cargo build $CARGO_FLAGS -p bamboo-ffi -p bamboo-mcp
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/$MODE"
 APP="$ROOT/build/Bamboo Live Translation.app"
@@ -41,6 +41,9 @@ swiftc \
   -framework SwiftUI -framework AppKit -framework AVFoundation -framework Combine -framework UniformTypeIdentifiers \
   -Xlinker -rpath -Xlinker "@executable_path/../Frameworks" \
   -o "$APP/Contents/MacOS/Bamboo"
+# MCP stdio server bundled inside the app; the Homebrew cask exposes it as `bamboo-mcp`.
+cp "$TARGET_DIR/bamboo-mcp" "$APP/Contents/MacOS/bamboo-mcp"
+chmod +x "$APP/Contents/MacOS/bamboo-mcp"
 
 echo "==> [3/4] Bundle resources"
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"

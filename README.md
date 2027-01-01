@@ -112,6 +112,7 @@ App bundle được link **tĩnh** (`libbamboo_ffi.a`), không phụ thuộc th�
 | `crates/bamboo-core/` | Engine thuần Rust: ASR, MT, TTS, audio, ngôn ngữ, model paths |
 | `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
 | `crates/bamboo-cli/` | CLI phát triển: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
+| `crates/bamboo-mcp/` | MCP stdio server (`bamboo-mcp`): công cụ on-device cho agent |
 | `vendor/tinyasr/`, `vendor/viettiny/` | TinyASR và VietTiny-TTS (Apache-2.0, port Rust) |
 | `scripts/` | Build app/DMG, fetch models, tạo icon, release Homebrew |
 
@@ -145,6 +146,35 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli mt --to vi "Hello, how are you?"
 ./target/release/bamboo-cli pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
 ```
+
+## MCP server (`bamboo-mcp`)
+
+Bản cài Homebrew có kèm lệnh **`bamboo-mcp`** (MCP stdio server, JSON-RPC trên stdin/stdout). Server chạy độc lập, on-device, dùng chung thư mục model với app (`BAMBOO_DATA_DIR` hoặc `~/Library/Application Support/com.bamboo.livetranslation/models`), không cần app đang mở và không mở cổng mạng.
+
+Cấu hình MCP client (Claude Desktop, Codex, OpenCode…):
+
+```json
+{
+  "mcpServers": {
+    "bamboo": {
+      "command": "bamboo-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+Nếu chạy từ mã nguồn: `make mcp` → `./target/release/bamboo-mcp` (hoặc `/opt/homebrew/bin/bamboo-mcp` sau khi cài Homebrew).
+
+| Tool | Chức năng |
+|---|---|
+| `bamboo_status` | Kiểm tra model đã tải, danh sách mã ngôn ngữ (38), giọng VietTiny và giọng `say` |
+| `bamboo_transcribe` | Nhận dạng tệp audio (WAV/MP3/M4A/FLAC/MP4…) bằng TinyASR, ngôn ngữ cố định hoặc `auto`; trả transcript + mốc thời gian |
+| `bamboo_translate` | Dịch văn bản sang 38 ngôn ngữ bằng Hy-MT2 (tự chia đoạn dài) |
+| `bamboo_synthesize` | Tạo WAV giọng đọc bằng VietTiny-TTS (vi/en) hoặc giọng `say` của macOS |
+| `bamboo_pipeline` | Trọn quy trình tệp: audio → transcript → dịch → WAV lồng tiếng |
+
+MCP server chỉ xử lý tệp/văn bản qua model on-device; không điều khiển UI hay thu mic/âm thanh hệ thống trực tiếp (dùng app cho phiên nghe live).
 
 ## Model & giấy phép
 

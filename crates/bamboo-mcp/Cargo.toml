@@ -1,0 +1,15 @@
+[package]
+name = "bamboo-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP (stdio) server exposing Bamboo on-device speech translation engines"
+
+[[bin]]
+name = "bamboo-mcp"
+path = "src/main.rs"
+
+[dependencies]
+bamboo-core = { path = "../bamboo-core" }
+anyhow.workspace = true
+serde_json.workspace = true

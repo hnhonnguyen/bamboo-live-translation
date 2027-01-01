@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 APP := build/Bamboo Live Translation.app
 
-.PHONY: app app-debug run dmg models test cli clean
+.PHONY: app app-debug run dmg models test cli mcp clean
 
 ## Build the release app bundle (Rust core + SwiftUI app)
 app:
@@ -30,6 +30,10 @@ test:
 ## Build the developer CLI (transcribe / translate / speak / live-sim)
 cli:
 	cargo build --release -p bamboo-cli
+
+## Build the MCP stdio server (tools for agents)
+mcp:
+	MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release -p bamboo-mcp
 
 clean:
 	rm -rf build target

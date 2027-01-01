@@ -4,13 +4,14 @@ members = [
   "crates/bamboo-core",
   "crates/bamboo-cli",
   "crates/bamboo-ffi",
+  "crates/bamboo-mcp",
   "vendor/tinyasr",
   "vendor/viettiny",
 ]
 exclude = ["vendor/viettiny/examples"]
 
 [workspace.package]
-version = "0.6.28"
+version = "0.6.30"
 edition = "2021"
 license = "MIT"
 authors = ["Bamboo Live Translation"]

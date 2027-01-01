@@ -62,6 +62,7 @@ cask "${CASK_NAME}" do
   depends_on macos: :sonoma
 
   app "Bamboo Live Translation.app"
+  binary "#{appdir}/Bamboo Live Translation.app/Contents/MacOS/bamboo-mcp"
 
   caveats <<~EOS
     Bamboo Live Translation is ad-hoc signed (not notarized by Apple).
@@ -93,7 +94,7 @@ fi
 
 # Publish the DMG asset in the public tap repo release (source repo can stay private).
 echo "==> Publishing release v${VERSION}"
-NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall:\n\n```bash\nbrew tap %s\nbrew trust %s\nbrew install --cask %s\n```\n\nFirst launch (ad-hoc signed, not notarized):\n\nIf macOS blocks the app, open System Settings -> Privacy & Security -> Open Anyway.\nOr remove the quarantine flag:\n\n```bash\nxattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"\n```' "$VERSION" "$TAP_REF" "$TAP_REF" "$CASK_NAME")"
+NOTES="$(printf 'Bamboo Live Translation v%s\n\nInstall (includes `bamboo-mcp` MCP stdio server):\n\n```bash\nbrew tap %s\nbrew trust %s\nbrew install --cask %s\n```\n\nFirst launch (ad-hoc signed, not notarized):\n\nIf macOS blocks the app, open System Settings -> Privacy & Security -> Open Anyway.\nOr remove the quarantine flag:\n\n```bash\nxattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"\n```' "$VERSION" "$TAP_REF" "$TAP_REF" "$CASK_NAME")"
 if gh release view "v${VERSION}" -R "$TAP_REPO" >/dev/null 2>&1; then
   gh release upload "v${VERSION}" "$DMG" -R "$TAP_REPO" --clobber
   gh release edit "v${VERSION}" -R "$TAP_REPO" --notes "$NOTES" >/dev/null
