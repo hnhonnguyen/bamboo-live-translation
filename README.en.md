@@ -4,7 +4,7 @@
 
 <h1 align="center">Bamboo Live Translation</h1>
 <p align="center">
-  <strong>On-device live translation for macOS — 100% offline, nothing leaves your Mac</strong><br>
+  <strong>On-device live translation for macOS — 100% offline, data never leaves your Mac</strong><br>
   TinyASR → Hy-MT2 → VietTiny-TTS · SwiftUI · Rust · Apple Liquid Glass
 </p>
 
@@ -24,24 +24,19 @@
 
 ## Overview
 
-Bamboo Live Translation is a **100% on-device** live translation app for Apple Silicon: speech recognition with **TinyASR**, translation with **Hy-MT2** (llama.cpp Metal), and speech synthesis with **VietTiny-TTS** / macOS `say`. **All audio, text, and history are processed and stored locally on your Mac — no data ever leaves your device, no cloud, no WebView.** Once models are downloaded, the app **runs completely offline** with no network connection required.
+Bamboo Live Translation is an **on-device** live translation app for Apple Silicon Macs: speech recognition with **TinyASR**, translation with **Hy-MT2** (llama.cpp Metal), and speech synthesis with **VietTiny-TTS** / macOS `say`. All audio, text, and history are processed and stored locally; once models are downloaded, the app runs fully offline.
 
 ## Features
 
-- **Live translation** from the microphone, system audio, or audio files.
+- **Live translation** from the microphone, system audio, or audio files; draft translations appear while you speak.
+- **38 languages**, automatic per-sentence language detection, and natural voices for Vietnamese and English.
 - **Text input** for direct translation or text-to-speech.
-- **38 languages**, with natural voices for Vietnamese and English.
-- **Automatic language detection** per sentence — mix multiple languages in one conversation.
-- **Translations appear while you speak**, without waiting for the sentence to finish.
-- **Full-session finalize on stop** — the app automatically re-runs recognition and translation with full context over the recorded audio, **re-splits sentences** from the final content, then updates history, dubbed audio, and subtitles; every sentence shows an SRT-style timestamp on the UI.
-- **Speaker labeling in conversations** — an on-device CoreML model separates up to 2 speakers (Speaker 1/2) in real time as each sentence is committed while listening, then refines the labels on finalize; it shows a colored badge next to each timestamp and in history, prefixes speaker names in exported SRT, and lets you toggle the feature and choose a separate voice for each speaker right in the Text-to-speech pane.
-- **Seamless speech playback** with a queue that never cuts off the current sentence; a snap-to-step speed slider from 0.25× to 3×.
-- **Per-session history** — review the full conversation and replay the dubbed audio.
-- **Audio and SRT export** — SRT subtitles always use the original audio timestamps; supports both realtime and source-timestamp-aligned (Sync SRT) modes; finalized session TTS is exported aligned to the original audio timeline; translated sentences longer than their original slot are sped up pitch-preservingly (up to 3×) to keep sync.
-- **3 themes**: Light, Dark, and Transparent.
-- **Bilingual interface** — switch between Vietnamese and English in Settings.
-- **In-app model manager** — download, update, and choose models easily.
-- **100% offline & private** — no audio, text, or any other data ever leaves your device; once models are downloaded, every feature works with no internet connection.
+- **Full-session finalize on stop**: re-runs recognition and translation with full context, re-splits sentences, and updates history, subtitles, and dubbed audio; every sentence is shown with an SRT-style timestamp.
+- **On-device speaker labeling** (CoreML, up to 2 speakers): labels sentences live and refines them on finalize; shown as badges in the UI/history, prefixed in exported SRT, with separate voices per speaker in the **Text-to-speech** pane.
+- **Seamless speech playback** through a queue that never cuts off the current sentence; 0.25×–3× speed slider with 0.25× snap steps.
+- **Audio & SRT export**: SRT uses original audio timestamps (realtime or Sync SRT); finalized-session TTS aligns with the original timeline, speeding up pitch-preservingly (up to 3×) when a translation is longer than its slot.
+- **Per-session history**, 3 themes (Light, Dark, Transparent), Vietnamese/English interface, and an in-app model manager.
+- **Private by design**: no audio, text, or other data leaves your device; network access is only needed to download models.
 
 ## Installation
 
@@ -60,38 +55,34 @@ brew upgrade --cask bamboo-live-translation
 brew uninstall --cask bamboo-live-translation
 ```
 
-> DMG releases are hosted in the public tap repository `hnhonnguyen/homebrew-bamboo`. Recent Homebrew versions require `brew trust` for third-party taps.
-> The cask installs the app into `/Applications` and exposes the **`bamboo-mcp`** command (stdio engine MCP) in `$(brew --prefix)/bin`. While running, the app also opens a **localhost MCP HTTP server** (`http://127.0.0.1:8765/mcp`) so agents can control the UI/live sessions — see the **MCP** section below.
+> DMG releases are hosted in the `hnhonnguyen/homebrew-bamboo` tap. Homebrew requires `brew trust` for third-party taps. The cask installs the app into `/Applications` and exposes `bamboo-mcp` in `$(brew --prefix)/bin`; while running, the app also serves an MCP HTTP endpoint on localhost (see [MCP](#mcp)).
 
 ### First launch (Gatekeeper)
 
-Releases are **ad-hoc signed** (not notarized with an Apple Developer ID), so macOS may block the first launch. Choose one of these options:
+Releases are **ad-hoc signed** (not notarized with an Apple Developer ID), so macOS may block the first launch:
 
-1. **System Settings (recommended)** — open the app once to trigger the warning → **System Settings → Privacy & Security → Open Anyway** → enter your password/Touch ID → **Open**. On macOS 14: right-click the app → **Open**.
-2. **Terminal** — only for releases downloaded from the official tap:
+1. **System Settings (recommended)**: open the app once to trigger the warning → **System Settings → Privacy & Security → Open Anyway** (macOS 14: right-click the app → **Open**).
+2. **Terminal** (official tap downloads only):
    ```bash
    xattr -dr com.apple.quarantine "/Applications/Bamboo Live Translation.app"
    open "/Applications/Bamboo Live Translation.app"
    ```
 
-After launch, the app will request **Microphone** access (when you click *Speak into mic*) and **System Audio Recording** access (when listening to system audio) in **System Settings → Privacy & Security**.
+After launch, grant **Microphone** and **System Audio Recording** access in **System Settings → Privacy & Security** when prompted.
 
-### Requirements & resources
+### Requirements
 
 | Item | Requirement / size |
 |---|---|
-| Operating system | macOS 14.2+ on Apple Silicon (tested on M1 Pro 16 GB, macOS 26.7) |
-| App | ~38 MB DMG download · ~91 MB installed (includes the ~7.6 MB speaker diarization model and the ~31 MB `bamboo-mcp` binary) |
-| Essential models | ~1.2 GB download (Hy-MT2 1.8B Q4, TinyASR vi + en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 voices) |
-| **Total disk space** | **~1.3 GB** (app ~91 MB + essential models ~1.2 GB) |
-| Additional TinyASR language packs | ~30–40 MB each (~45–50 MB unpacked) |
-| RAM | ~1.5–2 GB during live translation/text-to-speech, ~0.4 GB idle; 8 GB+ recommended (16 GB comfortable) |
-| CPU / GPU | Apple Silicon (M1 or newer) · Metal |
-| Network | Only needed to download models; afterwards **runs fully offline** and sends no data off your device |
+| Operating system | macOS 14.2+ on Apple Silicon (M1 or newer) |
+| Disk space | ~38 MB DMG · ~91 MB installed (includes the ~7.6 MB speaker diarization model and ~31 MB `bamboo-mcp`); essential models ~1.2 GB (Hy-MT2 1.8B Q4, TinyASR vi/en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 voices); total ~1.3 GB |
+| Additional TinyASR packs | ~30–40 MB each (~45–50 MB unpacked) |
+| RAM | ~1.5–2 GB during live translation/text-to-speech · ~0.4 GB idle · 8 GB+ recommended |
+| Network | Only needed to download models; afterwards the app runs fully offline |
 
 ## Build from Source
 
-Requirements: Command Line Tools (`swiftc`, `clang` — no Xcode needed), Rust stable, `cmake`, `curl`.
+Requirements: Command Line Tools (`swiftc`, `clang`; no Xcode needed), Rust stable, `cmake`, `curl`.
 
 ```bash
 make models     # optional: pre-download essential models
@@ -101,7 +92,7 @@ make dmg        # package build/Bamboo Live Translation.dmg
 make test       # Rust core unit tests
 ```
 
-The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend on the `target/` directory.
+The app bundle is statically linked (`libbamboo_ffi.a`) and does not depend on the `target/` directory.
 
 ## Architecture
 
@@ -119,17 +110,16 @@ The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend 
 
 ## Data
 
+Default directory: `~/Library/Application Support/com.bamboo.livetranslation/` (override with `BAMBOO_DATA_DIR`).
+
 | Path | Contents |
 |---|---|
-| `~/Library/Application Support/com.bamboo.livetranslation/settings.json` | Languages, voices, theme, beam, temperature… |
-| `…/history.json` | Last 300 entries |
-| `…/audio/<job-id>.wav` | 24 kHz TTS for file/text entries |
-| `…/audio/session-<id>-src.wav` | Original recording of a listening session (16 kHz) |
-| `…/audio/session-<id>-tts.wav` | Combined TTS for a listening session (24 kHz) |
-| `…/models/` | Hy-MT2 GGUF, TinyASR packs + VAD/TinyPar/TinyLID, VietTiny-TTS |
-| `…/logs/latency.log` | Latency diagnostics log (audio in → ASR → MT → TTS → playback), rotates at 5 MB |
-
-Set `BAMBOO_DATA_DIR` to use a different data directory for testing.
+| `settings.json` | Languages, voices, theme, beam, temperature… |
+| `history.json` | Last 300 entries |
+| `audio/<job-id>.wav` | 24 kHz TTS for file/text entries |
+| `audio/session-<id>-{src,tts}.wav` | Original recording (16 kHz) / combined TTS (24 kHz) of a listening session |
+| `models/` | Hy-MT2 GGUF, TinyASR packs + VAD/TinyPar/TinyLID, VietTiny-TTS |
+| `logs/latency.log` | Latency diagnostics log (audio in → ASR → MT → TTS → playback), rotates at 5 MB |
 
 ## Shortcuts & CLI
 
@@ -150,25 +140,28 @@ cargo build --release -p bamboo-cli
 
 ## MCP
 
-Bamboo ships 2 MCP servers:
+Bamboo ships two MCP servers: an in-app server for UI/live-session control and a stdio engine server for file/text tasks.
 
-### 1. App MCP server (controls UI & live sessions)
+### 1. App MCP server (UI & live sessions)
 
-While the app is running, it opens an **MCP Streamable HTTP** endpoint on localhost only:
+While the app is running, it serves `http://127.0.0.1:8765/mcp` (Streamable HTTP, localhost only).
+
+- **Enable/disable**: **Settings → MCP (agent integration) → Enable MCP server** (`mcp_enabled` in `settings.json`, on by default). `BAMBOO_MCP_PORT` overrides the port; `BAMBOO_MCP_DISABLE=1` forces it off. If the port is busy, the app tries the next one and writes the actual URL to `mcp-endpoint.json` in the data directory (logs `mcp.ready` in `latency.log`).
+- **Security**: binds `127.0.0.1` only, validates localhost `Origin`, and opens no external port; closing the app stops the server.
+- **Tools (18)**:
 
 ```
-http://127.0.0.1:8765/mcp
+bamboo_status          bamboo_sources         bamboo_set_source     bamboo_start
+bamboo_stop            bamboo_new_session     bamboo_events         bamboo_wait_job
+bamboo_settings        bamboo_update_settings bamboo_history        bamboo_job
+bamboo_submit_file     bamboo_submit_text     bamboo_stop_playback
+bamboo_delete_job      bamboo_delete_session  bamboo_clear_history
 ```
 
-- Enable/disable it in the app: **Settings → MCP (agent integration) → Enable MCP server** (persisted as `mcp_enabled` in `settings.json`, on by default). Override the port with `BAMBOO_MCP_PORT`; force it off with `BAMBOO_MCP_DISABLE=1`. If the default port is busy, the app tries the next ports and writes the actual URL to `~/Library/Application Support/com.bamboo.livetranslation/mcp-endpoint.json` (and logs `mcp.ready` in `latency.log`).
-- Binds `127.0.0.1` only, validates localhost `Origin`, and opens no external network port. Closing the app stops the endpoint.
-- Tools (18): `bamboo_status`, `bamboo_sources`, `bamboo_set_source`, `bamboo_start`, `bamboo_stop`, `bamboo_new_session`, `bamboo_events`, `bamboo_wait_job`, `bamboo_settings`, `bamboo_update_settings`, `bamboo_history`, `bamboo_job`, `bamboo_submit_file`, `bamboo_submit_text`, `bamboo_stop_playback`, `bamboo_delete_job`, `bamboo_delete_session`, `bamboo_clear_history`.
-- Live workflow: `bamboo_start` (or `bamboo_set_source` then `bamboo_start`) returns `events_seq`; call `bamboo_events` with `after_seq` + `timeout_ms` to receive recorded events: `live-state`, `live-update` (partial), `live-preview` (draft translation), `job-update` (translated/TTS sentences), `session-finalize`, `toast`…; `bamboo_stop` stops and runs the full-session finalize pass. `bamboo_submit_file` / `bamboo_submit_text` return a `job_id`; follow progress with `bamboo_events` or `bamboo_wait_job`.
-- `bamboo_status` returns app/live state, settings, language codes (`languages`), VietTiny voices (`viettiny_voices`) and macOS `say` voices (`say_voices`).
+- **Live workflow**: `bamboo_start` (or `bamboo_set_source` first) returns `events_seq`; call `bamboo_events` with `after_seq` + `timeout_ms` to receive `live-state`, `live-update`, `live-preview`, `job-update`, `session-finalize`, `toast`…; `bamboo_stop` stops and runs the full-session finalize pass. `bamboo_submit_file` / `bamboo_submit_text` return a `job_id`; follow progress with `bamboo_events` or `bamboo_wait_job`.
+- `bamboo_status` returns app/live state, settings, `languages`, `viettiny_voices`, and `say_voices`.
 
-Client configuration for Streamable HTTP:
-
-- **OpenCode** (`opencode.json`):
+**OpenCode** (`opencode.json`):
 
 ```json
 {
@@ -183,25 +176,11 @@ Client configuration for Streamable HTTP:
 }
 ```
 
-- **Clients using `mcpServers` with URL support**:
+For clients supporting `mcpServers` with URL: `{"mcpServers": {"bamboo": {"url": "http://127.0.0.1:8765/mcp"}}}`. UI/live control requires a Streamable HTTP-capable client.
 
-```json
-{
-  "mcpServers": {
-    "bamboo": {
-      "url": "http://127.0.0.1:8765/mcp"
-    }
-  }
-}
-```
+### 2. Engine MCP server (stdio)
 
-> Some MCP clients only support stdio; for those, use the engine server below for file/text tasks — controlling the UI/live session requires a Streamable HTTP capable client.
-
-### 2. Stdio engine MCP (`bamboo-mcp`)
-
-The Homebrew cask bundles the **`bamboo-mcp`** command (`which bamboo-mcp` → usually `/opt/homebrew/bin/bamboo-mcp`): a standalone stdio MCP server (JSON-RPC over stdin/stdout), no running app required, sharing models in `BAMBOO_DATA_DIR` or `~/Library/Application Support/com.bamboo.livetranslation/models`.
-
-`mcpServers` client configuration (Claude Desktop, …):
+The Homebrew cask bundles `bamboo-mcp` (`$(brew --prefix)/bin/bamboo-mcp`): a standalone stdio MCP server (JSON-RPC over stdin/stdout), no running app required, sharing models in `BAMBOO_DATA_DIR` or `…/models`. Suitable for stdio-only clients and file/text tasks.
 
 ```json
 {
@@ -216,15 +195,13 @@ The Homebrew cask bundles the **`bamboo-mcp`** command (`which bamboo-mcp` → u
 
 | Tool | Arguments | Purpose |
 |---|---|---|
-| `bamboo_status` | — | Check installed models, 38 language codes, VietTiny voices and macOS `say` voices |
-| `bamboo_transcribe` | `path`, `language?` (default `"auto"`) | Transcribe an audio file (WAV/MP3/M4A/FLAC/MP4…) with TinyASR; returns `transcript` + `segments` with ms timestamps |
-| `bamboo_translate` | `text`, `target_lang`, `temperature?`, `max_tokens?` | Translate text into 38 languages with Hy-MT2 (long text chunked automatically) |
-| `bamboo_synthesize` | `text`, `out_path`, `language?` (default `"vi"`), `voice?` (`"hai_dang"`) | Synthesize a WAV file with VietTiny-TTS (vi/en) or macOS `say` voices |
+| `bamboo_status` | — | Check installed models, 38 language codes, VietTiny voices, and macOS `say` voices |
+| `bamboo_transcribe` | `path`, `language?` (`"auto"`) | Transcribe an audio file (WAV/MP3/M4A/FLAC/MP4…) with TinyASR; returns `transcript` + `segments` with ms timestamps |
+| `bamboo_translate` | `text`, `target_lang`, `temperature?`, `max_tokens?` | Translate into 38 languages with Hy-MT2; long text is chunked automatically |
+| `bamboo_synthesize` | `text`, `out_path`, `language?` (`"vi"`), `voice?` (`"hai_dang"`) | Synthesize a WAV file with VietTiny-TTS (vi/en) or macOS `say` voices |
 | `bamboo_pipeline` | `path`, `out_path`, `target_lang`, `source_lang?` (`"auto"`), `voice?`, `temperature?`, `max_tokens?` | Full file pipeline: audio → transcript → translation → dubbed WAV |
 
-From source: `make mcp` → `./target/release/bamboo-mcp`. Each tool returns JSON in `content[0].text`; execution errors return `isError: true`; models are loaded once and reused for the lifetime of the MCP process.
-
-**Microphone** and **System Audio Recording** permissions remain granted by macOS to the app; MCP does not bypass them and never exposes a network port beyond localhost.
+From source: `make mcp` → `./target/release/bamboo-mcp`. Each tool returns JSON in `content[0].text`; execution errors return `isError: true`; models are loaded once and reused for the lifetime of the MCP process. MCP does not bypass macOS **Microphone** / **System Audio Recording** permissions and never exposes a network port beyond localhost.
 
 ## Models & Licenses
 
@@ -237,6 +214,6 @@ From source: `make mcp` → `./target/release/bamboo-mcp`. Each tool returns JSO
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [QuickJS](https://github.com/quickjs-ng/quickjs) | [MIT](https://opensource.org/license/mit) |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/) |
 
-The speaker diarization model is bundled at `app/Resources/models/`; see the accompanying `NOTICE.md` and `LICENSE` for full attribution and license scope. All inference runs on-device via CoreML.
+The speaker diarization model is bundled at `app/Resources/models/`; see `NOTICE.md` and `LICENSE` in that directory for full attribution and license scope. All inference runs on-device via CoreML.
 
 Released under the [**MIT**](LICENSE) license.
