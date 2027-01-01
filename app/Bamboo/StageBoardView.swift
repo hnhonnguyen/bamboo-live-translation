@@ -1168,19 +1168,25 @@ struct AudioPaneView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if backend == "VietTiny" {
-                    if model.settings.tts_multi_voice {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(L("Giọng cho từng người nói").uppercased())
-                                .font(uiFont(11, .bold))
-                                .tracking(0.8)
-                                .foregroundColor(Palette.ink3)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text(L("Giọng riêng theo người nói"))
+                                .font(uiFont(11.5, .medium))
+                                .foregroundColor(Palette.ink2)
+                            Spacer(minLength: 4)
+                            ToggleSwitchView(isOn: model.settings.tts_multi_voice) { v in
+                                model.update { $0.tts_multi_voice = v }
+                            }
+                        }
+                        .help(L("Bật để tách tối đa 2 người nói và chọn giọng riêng cho từng người khi hoàn thiện phiên"))
+                        if model.settings.tts_multi_voice {
                             HStack(spacing: 8) {
                                 SpeakerVoicePicker(speaker: 1)
                                 SpeakerVoicePicker(speaker: 2)
                             }
+                        } else {
+                            VoiceMenuView()
                         }
-                    } else {
-                        VoiceMenuView()
                     }
                 } else {
                     Text(sayVoice != nil ? L("Giọng macOS: {0}", sayVoice!) : L("Chưa có giọng macOS cho {0}", tgt.map { model.langName($0.code) } ?? L("ngôn ngữ này")))

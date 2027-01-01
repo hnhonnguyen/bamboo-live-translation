@@ -34,7 +34,7 @@ Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device**
 - **Tự động nhận diện ngôn ngữ** theo từng câu — thoải mái trộn nhiều thứ tiếng trong một cuộc hội thoại.
 - **Bản dịch hiện ngay khi đang nói**, không phải chờ nói xong.
 - **Hoàn thiện toàn phiên khi dừng** — app tự động chạy finalize trên toàn bộ audio đã ghi, nhận dạng và dịch lại trọn ngữ cảnh, **chia lại câu** theo nội dung cuối rồi cập nhật lịch sử, audio lồng tiếng và phụ đề; mỗi câu trên giao diện hiển thị mốc thời gian dạng SRT.
-- **Tách người nói trong hội thoại** — khi hoàn thiện phiên, model CoreML chạy on-device tách tối đa 2 người nói (Người nói 1/2) cho từng câu, hiển thị badge màu cạnh mốc thời gian và trong lịch sử, thêm tiền tố người nói vào SRT; người dùng chọn giọng đọc riêng cho từng người ngay trong khung Đọc thành tiếng (Cài đặt chỉ bật/tắt tính năng).
+- **Tách người nói trong hội thoại** — khi hoàn thiện phiên, model CoreML chạy on-device tách tối đa 2 người nói (Người nói 1/2) cho từng câu, hiển thị badge màu cạnh mốc thời gian và trong lịch sử, thêm tiền tố người nói vào SRT; người dùng bật/tắt và chọn giọng đọc riêng cho từng người ngay trong khung Đọc thành tiếng.
 - **Đọc thành tiếng liền mạch** theo hàng đợi, không cắt ngang câu đang đọc; thanh trượt tốc độ 0.25×–3× với các mốc snap 0.25×.
 - **Lịch sử theo phiên** — xem lại toàn bộ hội thoại và nghe lại bản lồng tiếng.
 - **Xuất audio và phụ đề SRT** — phụ đề SRT luôn dùng mốc thời gian của audio gốc; hỗ trợ cả bản realtime lẫn bản khớp mốc thời gian gốc (Sync SRT); TTS của phiên đã finalize cũng được xuất khớp mốc audio gốc; câu dịch dài hơn khoảng thời gian gốc sẽ được tăng tốc giữ cao độ (tối đa 3×) để không lệch mốc.

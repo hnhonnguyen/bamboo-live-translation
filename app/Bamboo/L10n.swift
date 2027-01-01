@@ -359,9 +359,9 @@ enum L10n {
 
         // MARK: Speakers / diarization
         "Người nói {0}": "Speaker {0}",
-        "Giọng đọc riêng theo người nói": "Different voice per speaker",
-        "Phiên có 2 người nói sẽ được đọc bằng giọng khác nhau cho từng người (khi hoàn thiện phiên). Chọn giọng cho từng người trong khung Đọc thành tiếng.":
-            "Sessions with 2 speakers are dubbed with a different voice for each person when finalized. Choose each speaker's voice in the Text-to-speech pane.",
+        "Giọng riêng theo người nói": "Separate voice per speaker",
+        "Bật để tách tối đa 2 người nói và chọn giọng riêng cho từng người khi hoàn thiện phiên":
+            "Enable to separate up to 2 speakers and choose a separate voice for each when the session is finalized",
         "Giọng cho từng người nói": "Voice for each speaker",
         "Chọn giọng đọc cho người nói {0}": "Choose the voice for Speaker {0}",
         "{0} giọng theo người nói": "{0} voices by speaker",
