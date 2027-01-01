@@ -28,15 +28,15 @@ Bamboo Live Translation is an **on-device** live translation app for Apple Silic
 
 ## Features
 
-- **Live translation** from the microphone, system audio, or audio files; draft translations appear while you speak.
-- **38 languages**, automatic per-sentence language detection, and natural voices for Vietnamese and English.
-- **Text input** for direct translation or text-to-speech.
-- **Full-session finalize on stop**: re-runs recognition and translation with full context, re-splits sentences, and updates history, subtitles, and dubbed audio; every sentence is shown with an SRT-style timestamp.
-- **On-device speaker labeling** (CoreML, up to 2 speakers): labels sentences live and refines them on finalize; shown as badges in the UI/history, prefixed in exported SRT, with separate voices per speaker in the **Text-to-speech** pane.
-- **Seamless speech playback** through a queue that never cuts off the current sentence; 0.25×–3× speed slider with 0.25× snap steps.
-- **Audio & SRT export**: SRT uses original audio timestamps (realtime or Sync SRT); finalized-session TTS aligns with the original timeline, speeding up pitch-preservingly (up to 3×) when a translation is longer than its slot.
-- **Per-session history**, 3 themes (Light, Dark, Transparent), Vietnamese/English interface, and an in-app model manager.
-- **Private by design**: no audio, text, or other data leaves your device; network access is only needed to download models.
+- **Live translation**: follow the microphone, system audio, or audio files; translations appear while you speak.
+- **38 languages**: automatic language detection for every sentence, even in multilingual conversations; natural voices for Vietnamese and English.
+- **Text input**: translate or read aloud any text in seconds.
+- **Refined results when you stop**: automatically reviews the whole session so translations, subtitles, and dubbed audio are more accurate and in sync.
+- **Speaker separation**: distinguishes up to 2 speakers in a conversation, labels each sentence clearly, and lets you choose a separate voice for each speaker.
+- **Natural speech playback**: plays continuously without cutting off the current sentence; speed adjustable from 0.25× to 3×.
+- **Subtitles & audio export**: export SRT subtitles and dubbed audio that match the timing of the original recording, ready to share or archive.
+- **History & appearance**: keeps every session for review; 3 themes (Light, Dark, Transparent); Vietnamese/English interface; download and manage models inside the app.
+- **Private by design**: all audio, text, and history are processed on your Mac; internet is only needed to download models.
 
 ## Installation
 

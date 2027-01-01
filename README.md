@@ -28,15 +28,15 @@ Bamboo Live Translation là ứng dụng dịch trực tiếp **on-device** cho 
 
 ## Tính năng
 
-- **Dịch trực tiếp** từ micro, âm thanh hệ thống hoặc tệp âm thanh; bản dịch nháp hiển thị ngay khi đang nói.
-- **38 ngôn ngữ**, tự nhận diện ngôn ngữ theo từng câu; giọng đọc tự nhiên cho tiếng Việt và tiếng Anh.
-- **Nhập văn bản** để dịch hoặc đọc thành tiếng.
-- **Hoàn thiện phiên khi dừng**: nhận dạng và dịch lại toàn bộ audio theo ngữ cảnh, chia lại câu, cập nhật lịch sử, phụ đề và audio lồng tiếng; mỗi câu có mốc thời gian dạng SRT.
-- **Tách người nói on-device** (CoreML, tối đa 2 người): gắn nhãn khi nghe trực tiếp và tinh chỉnh khi hoàn thiện phiên; hiển thị badge trong giao diện/lịch sử, thêm tiền tố vào SRT và cho phép chọn giọng riêng từng người trong mục **Đọc thành tiếng**.
-- **Đọc thành tiếng liền mạch** theo hàng đợi, không cắt câu đang đọc; tốc độ 0.25×–3×, snap theo bước 0.25×.
-- **Xuất audio & SRT**: SRT theo mốc thời gian audio gốc (realtime hoặc Sync SRT); TTS của phiên đã hoàn thiện khớp timeline gốc, tự tăng tốc giữ cao độ (tối đa 3×) khi câu dịch dài hơn khoảng thời gian gốc.
-- **Lịch sử theo phiên**, 3 giao diện (Sáng, Tối, Trong suốt), giao diện Việt/Anh và trình quản lý model trong app.
-- **Riêng tư 100%**: không gửi âm thanh, văn bản hay dữ liệu ra ngoài; chỉ cần mạng khi tải model.
+- **Dịch trực tiếp**: theo dõi micro, âm thanh hệ thống hoặc tệp âm thanh; bản dịch xuất hiện ngay khi đang nói.
+- **38 ngôn ngữ**: tự nhận biết ngôn ngữ theo từng câu, kể cả khi hội thoại trộn nhiều thứ tiếng; giọng đọc tự nhiên cho tiếng Việt và tiếng Anh.
+- **Nhập văn bản**: dịch nhanh hoặc đọc to nội dung bất kỳ.
+- **Hoàn thiện phiên khi dừng**: tự động rà soát toàn bộ nội dung để bản dịch, phụ đề và giọng đọc chính xác, đồng bộ hơn.
+- **Tách người nói**: phân biệt tối đa 2 người trong hội thoại, hiển thị rõ trên từng câu và cho phép chọn giọng đọc riêng cho từng người.
+- **Đọc thành tiếng tự nhiên**: phát liền mạch, không cắt ngang câu đang đọc; điều chỉnh tốc độ từ 0.25× đến 3×.
+- **Xuất phụ đề và audio**: xuất phụ đề SRT cùng bản lồng tiếng khớp theo thời gian của audio gốc, sẵn sàng để chia sẻ hoặc lưu trữ.
+- **Lịch sử & giao diện**: lưu từng phiên để xem lại; 3 giao diện Sáng, Tối, Trong suốt; song ngữ Việt/Anh; tải và quản lý model ngay trong ứng dụng.
+- **Riêng tư tuyệt đối**: mọi âm thanh, văn bản và lịch sử được xử lý ngay trên máy; chỉ cần mạng khi tải model.
 
 ## Cài đặt
 
