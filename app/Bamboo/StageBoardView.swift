@@ -484,15 +484,30 @@ struct DialogueRow: View {
         return (start, end)
     }
 
+    private var speaker: Int? { model.visibleSpeaker(for: job) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if showIndex || timeRange != nil {
+            if showIndex || timeRange != nil || speaker != nil {
                 HStack(spacing: 6) {
                     if showIndex {
                         Text("\(index)")
                             .font(uiFont(10.5, .bold))
                             .foregroundColor(Palette.ink3)
                             .frame(minWidth: 14, alignment: .leading)
+                    }
+                    if let speaker {
+                        HStack(spacing: 3) {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: 8, weight: .bold))
+                            Text(L("Người nói {0}", speaker))
+                                .font(uiFont(9.5, .semibold))
+                        }
+                        .foregroundColor(speakerColor(speaker))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(speakerColor(speaker).opacity(0.15), in: Capsule())
+                        .help(L("Người nói {0}", speaker))
                     }
                     if let range = timeRange {
                         HStack(spacing: 4) {
@@ -597,7 +612,7 @@ struct DialogueRow: View {
 
     private func originalText(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            if showIndex && timeRange == nil {
+            if showIndex && timeRange == nil && speaker == nil {
                 Text("\(index)")
                     .font(uiFont(10.5, .bold))
                     .foregroundColor(Palette.ink3)
@@ -1276,6 +1291,8 @@ struct SessionAudioPlayerView: View {
     }
 
     private var voiceName: String {
+        let names = Array(Set(session.jobs.compactMap { $0.tts.voice }.filter { !$0.isEmpty })).sorted()
+        if names.count > 1 { return L("{0} giọng theo người nói", names.count) }
         if let v = model.voice(session.voice) { return v.name }
         return session.voice.isEmpty ? "—" : session.voice
     }

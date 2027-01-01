@@ -174,6 +174,25 @@ struct SettingsDrawerView: View {
             }
             .padding(.vertical, 11)
             rowDivider()
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("Giọng đọc riêng theo người nói"))
+                        .font(uiFont(13.5, .semibold))
+                        .foregroundColor(Palette.ink)
+                    Text(L("Phiên có nhiều người sẽ được đọc bằng giọng khác nhau cho từng người nói (khi hoàn thiện phiên)."))
+                        .font(uiFont(12))
+                        .lineSpacing(2)
+                        .foregroundColor(Palette.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                ToggleSwitchView(isOn: model.settings.tts_multi_voice) { v in
+                    model.update { $0.tts_multi_voice = v }
+                }
+            }
+            .padding(.vertical, 11)
+            .opacity(model.settings.tts_enabled ? 1 : 0.55)
+            rowDivider()
         }
     }
 

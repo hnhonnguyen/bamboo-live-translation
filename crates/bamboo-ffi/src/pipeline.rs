@@ -2,10 +2,10 @@
 
 use crate::state::*;
 use bamboo_core::audio::{load_pcm16k, write_wav, TTS_RATE};
-use bamboo_core::langs::{lang as find_lang, viet_voice, TtsBackend};
+use bamboo_core::langs::{lang as find_lang, speaker_voice, viet_voice, TtsBackend};
 use bamboo_core::mt::{split_chunks, translate_long, MtEngine, MtParams};
-use bamboo_core::tts::{pick_say_voice, say_synthesize, TtsEvent};
-use serde::Serialize;
+use bamboo_core::tts::{pick_say_voice_nth, say_synthesize, TtsEvent};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -576,14 +576,21 @@ pub fn translate_live_job(state: &Arc<AppState>, job_id: &str, seq: u64) {
 // Speech synthesis
 // ---------------------------------------------------------------------------------------------
 
-fn synthesize_blocking(state: &AppState, text: &str, tgt_lang: &str, voice: &str) -> Result<(Vec<f32>, &'static str, String), String> {
+fn synthesize_blocking(
+    state: &AppState,
+    text: &str,
+    tgt_lang: &str,
+    voice: &str,
+    speaker_index: usize,
+) -> Result<(Vec<f32>, &'static str, String), String> {
     let l = find_lang(tgt_lang).ok_or_else(|| format!("ngôn ngữ đích không hợp lệ: {tgt_lang}"))?;
     match l.tts {
         TtsBackend::VietTiny => {
             if !state.paths.tts_ready() {
                 return Err("Chưa có VietTiny-TTS. Hãy tải trong mục Models.".into());
             }
-            let rx = state.tts.stream(text, voice).map_err(err_str)?;
+            let v_id = speaker_voice(voice, speaker_index);
+            let rx = state.tts.stream(text, v_id).map_err(err_str)?;
             let mut pcm: Vec<f32> = Vec::new();
             loop {
                 match rx.recv() {
@@ -596,12 +603,13 @@ fn synthesize_blocking(state: &AppState, text: &str, tgt_lang: &str, voice: &str
             if pcm.is_empty() {
                 return Err("TTS không tạo ra âm thanh (văn bản có thể không đọc được)".into());
             }
-            let name = viet_voice(voice).map(|v| v.name.to_string()).unwrap_or_else(|| voice.to_string());
+            let name = viet_voice(v_id).map(|v| v.name.to_string()).unwrap_or_else(|| v_id.to_string());
             Ok((pcm, "viettiny", name))
         }
         TtsBackend::System => {
             let voices = state.say_voices();
-            let name = pick_say_voice(tgt_lang, &voices).ok_or_else(|| format!("macOS chưa cài giọng đọc cho {}", l.native))?;
+            let name = pick_say_voice_nth(tgt_lang, &voices, speaker_index)
+                .ok_or_else(|| format!("macOS chưa cài giọng đọc cho {}", l.native))?;
             let pcm = say_synthesize(text, &name).map_err(err_str)?;
             if pcm.is_empty() {
                 return Err("giọng hệ thống không tạo ra âm thanh".into());
@@ -675,7 +683,7 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
     let mut job_samples: usize = 0;
     let mut last_total_ms: u64 = 0;
     for sentence in sentences {
-        let (pcm, eng, vn) = match synthesize_blocking(state, &sentence, tgt, voice) {
+        let (pcm, eng, vn) = match synthesize_blocking(state, &sentence, tgt, voice, 0) {
             Ok(v) => v,
             Err(e) => {
                 state.modify_job(job_id, |j| {
@@ -715,6 +723,7 @@ fn speak_live_session(state: &Arc<AppState>, job_id: &str, text: &str, tgt: &str
         job_samples += pcm.len();
         last_total_ms = total_ms;
         cues.push(Cue {
+            speaker: None,
             start_ms: offset_ms,
             end_ms: total_ms.max(offset_ms + 1),
             text: sentence,
@@ -796,7 +805,7 @@ pub fn speak_job(state: &Arc<AppState>, job_id: &str, force_play: bool) {
     let mut engine: &'static str = "viettiny";
     let mut voice_name = String::new();
     for sentence in split_sentences(&text) {
-        let (pcm, eng, vn) = match synthesize_blocking(state, &sentence, &tgt, &voice) {
+        let (pcm, eng, vn) = match synthesize_blocking(state, &sentence, &tgt, &voice, 0) {
             Ok(v) => v,
             Err(e) => {
                 state.modify_job(job_id, |j| {
@@ -816,7 +825,7 @@ pub fn speak_job(state: &Arc<AppState>, job_id: &str, force_play: bool) {
         let start_ms = ms_of_samples(combined.len());
         combined.extend_from_slice(&pcm);
         let end_ms = ms_of_samples(combined.len()).max(start_ms + 1);
-        cues.push(Cue { start_ms, end_ms, text: sentence });
+        cues.push(Cue { speaker: None, start_ms, end_ms, text: sentence });
     }
     if combined.is_empty() {
         state.modify_job(job_id, |j| {
@@ -881,6 +890,7 @@ fn make_job(state: &AppState, settings: &Settings, input_step: u8, source: &str,
         session_audio_path: None,
         session_audio_ms: None,
         finalized: false,
+        speaker: None,
     }
 }
 
@@ -944,7 +954,7 @@ pub fn transcribe_file(state: &Arc<AppState>, path: String) -> Result<String, St
                     .map(|b| {
                         let s = b.start.max(0.0) as f64;
                         let e = (b.end.max(b.start) as f64).max(s + 0.4);
-                        Cue { start_ms: (s * 1000.0).round() as u64, end_ms: (e * 1000.0).round() as u64, text: b.text.clone() }
+                        Cue { speaker: None, start_ms: (s * 1000.0).round() as u64, end_ms: (e * 1000.0).round() as u64, text: b.text.clone() }
                     })
                     .collect();
                 let empty = state2.job(&id2).map(|j| j.asr.text.trim().is_empty()).unwrap_or(true);
@@ -1026,7 +1036,7 @@ fn transcribe_file_auto(state: &Arc<AppState>, p: PathBuf, settings: Settings) -
                 }
                 let s = b.start.max(0.0) as f64;
                 let e = (b.end.max(b.start) as f64).max(s + 0.4);
-                cues.push(Cue { start_ms: (s * 1000.0).round() as u64, end_ms: (e * 1000.0).round() as u64, text: b.text.clone() });
+                cues.push(Cue { speaker: None, start_ms: (s * 1000.0).round() as u64, end_ms: (e * 1000.0).round() as u64, text: b.text.clone() });
                 let text_now = full.clone();
                 state2.modify_job(&id2, |j| j.asr.text = text_now);
             };
@@ -1183,7 +1193,7 @@ fn final_transcribe(state: &Arc<AppState>, first: &Job, pcm: &[f32]) -> Result<(
             if e <= s {
                 e = s + 400;
             }
-            cues.push(Cue { start_ms: s, end_ms: e, text: seg.text.clone() });
+            cues.push(Cue { speaker: None, start_ms: s, end_ms: e, text: seg.text.clone() });
         }
         let detected = if langs.len() == 1 { Some(langs[0].clone()) } else { None };
         Ok((full.trim().to_string(), cues, detected))
@@ -1210,7 +1220,7 @@ fn final_transcribe(state: &Arc<AppState>, first: &Job, pcm: &[f32]) -> Result<(
             if e <= s {
                 e = s + 400;
             }
-            cues.push(Cue { start_ms: s, end_ms: e, text: b.text.clone() });
+            cues.push(Cue { speaker: None, start_ms: s, end_ms: e, text: b.text.clone() });
         }
         Ok((full.trim().to_string(), cues, None))
     }
@@ -1237,42 +1247,55 @@ fn final_translate(
     Ok(out.trim().to_string())
 }
 
-/// Synthesize the final translation sentences into one PCM buffer + timed cues.
-fn synthesize_final_session(
-    state: &Arc<AppState>,
-    sentences: &[String],
-    tgt: &str,
-    voice: &str,
-) -> Result<(Vec<f32>, Vec<Cue>, u64, String, String), String> {
-    if sentences.is_empty() {
-        return Err("TTS không tạo ra âm thanh (văn bản có thể không đọc được)".into());
+#[derive(Serialize)]
+struct DiarizeCueReq {
+    start_ms: u64,
+    end_ms: u64,
+}
+
+#[derive(Deserialize)]
+struct DiarizeResp {
+    speakers: Vec<u32>,
+}
+
+extern "C" {
+    fn free(ptr: *mut std::ffi::c_void);
+}
+
+/// Ask the Swift/CoreML host to label each final source sentence with a 1-based speaker id.
+/// Returns None (no labels, single default voice) when no host model is available or it fails.
+fn host_diarize(state: &AppState, wav: &Path, cues: &[Cue]) -> Option<Vec<u32>> {
+    let hook = (*state.diarizer.lock().unwrap())?;
+    if cues.is_empty() {
+        return None;
     }
-    let mut combined: Vec<f32> = Vec::new();
-    let mut cues: Vec<Cue> = Vec::new();
-    let mut engine = "viettiny".to_string();
-    let mut voice_name = String::new();
-    for (i, sentence) in sentences.iter().enumerate() {
-        let (pcm, eng, vn) = synthesize_blocking(state, sentence, tgt, voice)?;
-        if i == 0 {
-            engine = eng.to_string();
-            voice_name = vn;
-        }
-        if !combined.is_empty() {
-            combined.extend(std::iter::repeat(0.0f32).take(TTS_GAP_SAMPLES));
-        }
-        let start_ms = ms_of_samples(combined.len());
-        combined.extend_from_slice(&pcm);
-        let end_ms = ms_of_samples(combined.len()).max(start_ms + 1);
-        cues.push(Cue { start_ms, end_ms, text: sentence.clone() });
+    let path_c = std::ffi::CString::new(wav.to_string_lossy().as_bytes()).ok()?;
+    let req: Vec<DiarizeCueReq> = cues
+        .iter()
+        .map(|c| DiarizeCueReq { start_ms: c.start_ms, end_ms: c.end_ms })
+        .collect();
+    let json = serde_json::to_string(&req).ok()?;
+    let cues_c = std::ffi::CString::new(json).ok()?;
+    let out = (hook.callback)(path_c.as_ptr(), cues_c.as_ptr(), hook.userdata as *mut std::ffi::c_void);
+    if out.is_null() {
+        return None;
     }
-    let total_ms = ms_of_samples(combined.len());
-    Ok((combined, cues, total_ms, engine, voice_name))
+    let text = unsafe { std::ffi::CStr::from_ptr(out) }.to_string_lossy().into_owned();
+    unsafe { free(out as *mut std::ffi::c_void) };
+    let resp: DiarizeResp = serde_json::from_str(&text).ok()?;
+    if resp.speakers.len() != cues.len() || resp.speakers.iter().any(|&s| s == 0) {
+        return None;
+    }
+    Some(resp.speakers)
 }
 
 struct FinalGroup {
     source_cues: Vec<Cue>,
     mt_text: String,
-    tts_cues: Vec<Cue>,
+    speaker: Option<u32>,
+    tts_cue: Option<Cue>,
+    tts_duration_ms: u64,
+    tts_voice: Option<String>,
 }
 
 /// Normalize positive weights into contiguous [0,1] windows.
@@ -1291,48 +1314,48 @@ fn normalized_windows(weights: &[u64]) -> Vec<(f64, f64)> {
         .collect()
 }
 
+fn group_speaker(cues: &[Cue]) -> Option<u32> {
+    cues.iter()
+        .filter(|c| c.speaker.is_some())
+        .max_by_key(|c| c.end_ms.saturating_sub(c.start_ms))
+        .and_then(|c| c.speaker)
+}
+
 /// Pair finalized source sentences with translated sentences; if counts differ, align by relative
-/// timing (TTS sentence duration) or text length and merge sentences on the shorter side.
-fn build_final_groups(source_cues: Vec<Cue>, translated: Vec<String>, tts_cues: Vec<Cue>) -> Vec<FinalGroup> {
+/// timing (source duration / text length) and merge sentences on the shorter side.
+fn build_final_groups(source_cues: Vec<Cue>, translated: Vec<String>) -> Vec<FinalGroup> {
     let src: Vec<Cue> = source_cues.into_iter().filter(|c| !c.text.trim().is_empty()).collect();
     let tr: Vec<String> = translated
         .into_iter()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    let global_cues = if tts_cues.len() == tr.len() { tts_cues } else { Vec::new() };
     let (m, n) = (src.len(), tr.len());
     if m == 0 || n == 0 {
         return Vec::new();
     }
+    let make = |cues: Vec<Cue>, text: String| FinalGroup {
+        speaker: group_speaker(&cues),
+        source_cues: cues,
+        mt_text: text,
+        tts_cue: None,
+        tts_duration_ms: 0,
+        tts_voice: None,
+    };
     let mut out: Vec<FinalGroup> = Vec::new();
     if m == n {
         for i in 0..m {
-            out.push(FinalGroup {
-                source_cues: vec![src[i].clone()],
-                mt_text: tr[i].clone(),
-                tts_cues: global_cues.get(i).cloned().into_iter().collect(),
-            });
+            out.push(make(vec![src[i].clone()], tr[i].clone()));
         }
         return out;
     }
 
-    // Align mismatched sentence counts by relative timing (TTS durations, or text length).
+    // Align mismatched sentence counts by relative timing (source duration, translation length).
     let src_w: Vec<u64> = src
         .iter()
         .map(|c| c.end_ms.saturating_sub(c.start_ms).max(c.text.chars().count() as u64))
         .collect();
-    let tr_w: Vec<u64> = tr
-        .iter()
-        .enumerate()
-        .map(|(j, text)| {
-            global_cues
-                .get(j)
-                .map(|c| c.end_ms.saturating_sub(c.start_ms))
-                .filter(|&d| d > 0)
-                .unwrap_or(text.chars().count() as u64)
-        })
-        .collect();
+    let tr_w: Vec<u64> = tr.iter().map(|text| (text.chars().count() as u64).max(1)).collect();
     let sw = normalized_windows(&src_w);
     let tw = normalized_windows(&tr_w);
     let mut assigned: Vec<Vec<usize>> = vec![Vec::new(); m];
@@ -1377,12 +1400,7 @@ fn build_final_groups(source_cues: Vec<Cue>, translated: Vec<String>, tts_cues: 
     for (sc, mut tr_idx) in groups {
         tr_idx.sort_unstable();
         let text = tr_idx.iter().map(|&j| tr[j].as_str()).collect::<Vec<_>>().join(" ");
-        let cues: Vec<Cue> = if global_cues.is_empty() {
-            Vec::new()
-        } else {
-            tr_idx.iter().filter_map(|&j| global_cues.get(j).cloned()).collect()
-        };
-        out.push(FinalGroup { source_cues: sc, mt_text: text, tts_cues: cues });
+        out.push(make(sc, text));
     }
     out
 }
@@ -1428,9 +1446,19 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
             return Err("Tệp âm thanh rỗng hoặc không giải mã được".into());
         }
 
-        let (source_text, source_cues, detected) = final_transcribe(&state, &first, &pcm)?;
+        let (source_text, mut source_cues, detected) = final_transcribe(&state, &first, &pcm)?;
         if source_text.trim().is_empty() {
             return Err("Không nhận dạng được giọng nói trong tệp".into());
+        }
+        if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+            return Ok(None);
+        }
+
+        // Speaker diarization over the full recording (CoreML host callback; optional).
+        if let Some(speakers) = host_diarize(&state, &src_path, &source_cues) {
+            for (i, cue) in source_cues.iter_mut().enumerate() {
+                cue.speaker = speakers.get(i).copied();
+            }
         }
         if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
             return Ok(None);
@@ -1450,37 +1478,68 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
             return Err("Model không trả về bản dịch".into());
         }
 
+        let mut groups = build_final_groups(source_cues, translated_sentences);
+        if groups.is_empty() {
+            return Err("Không nhận dạng được giọng nói trong tệp".into());
+        }
+
         let settings = state.settings_snapshot();
-        let voice = if first.voice.is_empty() { settings.voice.clone() } else { first.voice.clone() };
+        let base_voice = if first.voice.is_empty() { settings.voice.clone() } else { first.voice.clone() };
+        let distinct: std::collections::BTreeSet<u32> = groups.iter().filter_map(|g| g.speaker).collect();
+        let multi_voice = settings.tts_multi_voice && distinct.len() > 1;
         let wav_path = state.paths.audio_dir().join(format!("session-{session_id}-tts.wav"));
         let mut tts_engine: Option<String> = None;
-        let mut tts_voice: Option<String> = None;
         let mut session_audio_path: Option<String> = None;
         let mut session_audio_ms: Option<u64> = None;
-        let mut global_tts_cues: Vec<Cue> = Vec::new();
-        let mut final_pcm: Option<Vec<f32>> = None;
+
         if settings.tts_enabled {
-            let (pcm_out, cues, total_ms, engine, voice_name) =
-                synthesize_final_session(&state, &translated_sentences, &first.tgt_lang, &voice)?;
-            final_pcm = Some(pcm_out);
-            global_tts_cues = cues;
-            tts_engine = Some(engine);
-            tts_voice = Some(voice_name);
+            let mut combined: Vec<f32> = Vec::new();
+            for group in groups.iter_mut() {
+                let sidx = if multi_voice {
+                    group.speaker.unwrap_or(1).saturating_sub(1) as usize
+                } else {
+                    0
+                };
+                let (pcm_out, engine, voice_name) =
+                    match synthesize_blocking(&state, &group.mt_text, &first.tgt_lang, &base_voice, sidx) {
+                        Ok(v) => v,
+                        // Missing alternate voice file → fall back to the base voice rather than failing.
+                        Err(e) if sidx > 0 => synthesize_blocking(&state, &group.mt_text, &first.tgt_lang, &base_voice, 0)
+                            .map_err(|_| e)?,
+                        Err(e) => return Err(e),
+                    };
+                if tts_engine.is_none() {
+                    tts_engine = Some(engine.to_string());
+                }
+                let group_ms = ms_of_samples(pcm_out.len()).max(1);
+                if !combined.is_empty() {
+                    combined.extend(std::iter::repeat(0.0f32).take(TTS_GAP_SAMPLES));
+                }
+                let start_ms = ms_of_samples(combined.len());
+                combined.extend_from_slice(&pcm_out);
+                let end_ms = ms_of_samples(combined.len()).max(start_ms + 1);
+                group.tts_duration_ms = group_ms;
+                group.tts_voice = Some(voice_name);
+                group.tts_cue = Some(Cue {
+                    speaker: group.speaker,
+                    start_ms,
+                    end_ms,
+                    text: group.mt_text.clone(),
+                });
+            }
+            if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+                let _ = std::fs::remove_file(&wav_path);
+                return Ok(None);
+            }
+            let total_ms = ms_of_samples(combined.len());
+            write_wav(&wav_path, &combined, TTS_RATE).map_err(err_str)?;
             session_audio_path = Some(wav_path.display().to_string());
             session_audio_ms = Some(total_ms);
-        }
-        if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
-            return Ok(None);
-        }
-        if let Some(pcm_out) = final_pcm.as_ref() {
-            write_wav(&wav_path, pcm_out, TTS_RATE).map_err(err_str)?;
         } else {
             let _ = std::fs::remove_file(&wav_path);
         }
-
-        let groups = build_final_groups(source_cues, translated_sentences, global_tts_cues);
-        if groups.is_empty() {
-            return Err("Không nhận dạng được giọng nói trong tệp".into());
+        if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+            return Ok(None);
         }
 
         let mut jobs: Vec<Job> = Vec::new();
@@ -1491,17 +1550,14 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
                 .map(|c| c.text.as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
-            let duration_ms: u64 = group
-                .tts_cues
-                .iter()
-                .map(|c| c.end_ms.saturating_sub(c.start_ms))
-                .sum();
-            let tts = if settings.tts_enabled && !group.tts_cues.is_empty() {
+            let tts_cue = group.tts_cue.clone();
+            let tts_cues: Vec<Cue> = tts_cue.into_iter().collect();
+            let tts = if settings.tts_enabled && !tts_cues.is_empty() {
                 TtsView {
                     status: StepStatus::Done,
                     engine: tts_engine.clone(),
-                    voice: tts_voice.clone(),
-                    duration_ms: duration_ms.max(1),
+                    voice: group.tts_voice.clone(),
+                    duration_ms: group.tts_duration_ms.max(1),
                     error: None,
                 }
             } else {
@@ -1516,7 +1572,7 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
                 src_lang: first.src_lang.clone(),
                 detected_lang: detected.clone(),
                 tgt_lang: first.tgt_lang.clone(),
-                voice: voice.clone(),
+                voice: base_voice.clone(),
                 asr: StepView::done(source_display),
                 mt: StepView::done(group.mt_text),
                 tts,
@@ -1524,11 +1580,12 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
                 audio_path: None,
                 session_id: Some(session_id.to_string()),
                 source_cues: group.source_cues,
-                tts_cues: group.tts_cues,
+                tts_cues,
                 original_audio_path: Some(src_path.display().to_string()),
                 session_audio_path: if settings.tts_enabled { session_audio_path.clone() } else { None },
                 session_audio_ms: if settings.tts_enabled { session_audio_ms } else { None },
                 finalized: true,
+                speaker: group.speaker,
             });
         }
         Ok(Some(jobs))
@@ -1592,12 +1649,13 @@ pub fn on_live_commit(
         audio_path: None,
         session_id,
         // Word times from TinyASR (seconds since session start) → source-language SRT cue.
-        source_cues: vec![Cue { start_ms, end_ms: end_ms.max(start_ms + 1), text }],
+        source_cues: vec![Cue { speaker: None, start_ms, end_ms: end_ms.max(start_ms + 1), text }],
         tts_cues: Vec::new(),
         original_audio_path,
         session_audio_path: None,
         session_audio_ms: None,
         finalized: false,
+        speaker: None,
     };
     let id = job.id.clone();
     state.insert_job(job);

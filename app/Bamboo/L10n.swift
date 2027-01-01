@@ -357,6 +357,13 @@ enum L10n {
         "Lưu WAV của cả phiên (realtime)": "Save the whole session WAV (realtime)",
         "Hàng đợi: còn {0} câu sẽ đọc tiếp": "Queue: {0} more sentences to play",
 
+        // MARK: Speakers / diarization
+        "Người nói {0}": "Speaker {0}",
+        "Giọng đọc riêng theo người nói": "Different voice per speaker",
+        "Phiên có nhiều người sẽ được đọc bằng giọng khác nhau cho từng người nói (khi hoàn thiện phiên).":
+            "Multi-speaker sessions are dubbed with a different voice for each person when the session is finalized.",
+        "{0} giọng theo người nói": "{0} voices by speaker",
+
         // MARK: Stage components
         "Sao chép": "Copy",
         "Đang chờ…": "Waiting…",

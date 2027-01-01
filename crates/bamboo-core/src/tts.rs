@@ -142,6 +142,34 @@ pub fn pick_say_voice(lang_code: &str, voices: &[SayVoiceInfo]) -> Option<String
         .map(|v| v.name.clone())
 }
 
+/// Like `pick_say_voice`, but picks the n-th matching system voice when several exist (so a
+/// conversation can give different speakers different macOS voices). Falls back to the first match.
+pub fn pick_say_voice_nth(lang_code: &str, voices: &[SayVoiceInfo], n: usize) -> Option<String> {
+    let l = find_lang(lang_code)?;
+    let mut candidates: Vec<&SayVoiceInfo> = Vec::new();
+    for loc in l.say_locales {
+        for v in voices {
+            if v.locale.eq_ignore_ascii_case(loc) && !candidates.iter().any(|c| c.name == v.name) {
+                candidates.push(v);
+            }
+        }
+    }
+    if candidates.is_empty() {
+        let prefix = l.say_locales.first().and_then(|s| s.split('_').next()).unwrap_or(l.code);
+        for v in voices {
+            if (v.lang.eq_ignore_ascii_case(prefix) || v.lang.eq_ignore_ascii_case(l.code))
+                && !candidates.iter().any(|c| c.name == v.name)
+            {
+                candidates.push(v);
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    Some(candidates[n % candidates.len()].name.clone())
+}
+
 /// Which backend serves `target_lang` as TTS output.
 pub fn backend_for(target_lang: &str) -> TtsBackend {
     find_lang(target_lang).map(|l| l.tts).unwrap_or(TtsBackend::System)
@@ -160,6 +188,16 @@ mod tests {
         assert_eq!(pick_say_voice("fr", &voices).as_deref(), Some("Thomas"));
         assert_eq!(pick_say_voice("de", &voices).as_deref(), Some("Anna"));
         assert_eq!(pick_say_voice("ja", &voices), None);
+        let multi = vec![
+            SayVoiceInfo { name: "Thomas".into(), locale: "fr_FR".into(), lang: "fr".into() },
+            SayVoiceInfo { name: "Audrey".into(), locale: "fr_FR".into(), lang: "fr".into() },
+            SayVoiceInfo { name: "Anna".into(), locale: "de_DE".into(), lang: "de".into() },
+        ];
+        assert_eq!(pick_say_voice_nth("fr", &multi, 0).as_deref(), Some("Thomas"));
+        assert_eq!(pick_say_voice_nth("fr", &multi, 1).as_deref(), Some("Audrey"));
+        assert_eq!(pick_say_voice_nth("fr", &multi, 2).as_deref(), Some("Thomas"));
+        assert_eq!(pick_say_voice_nth("de", &multi, 1).as_deref(), Some("Anna"));
+        assert_eq!(pick_say_voice_nth("ja", &multi, 0), None);
     }
 
     #[test]

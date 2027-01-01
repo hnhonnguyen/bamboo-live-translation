@@ -39,6 +39,8 @@ struct Cue: Codable, Hashable {
     var start_ms: Int
     var end_ms: Int
     var text: String
+    /// 1-based speaker id on finalized multi-speaker live sessions.
+    var speaker: Int? = nil
 }
 
 /// What can be exported for a history entry (audio gốc / audio lồng tiếng / SRT).
@@ -74,8 +76,10 @@ struct Job: Codable, Identifiable, Equatable {
     var session_audio_path: String?
     /// Total duration of that session TTS file at this job's last update.
     var session_audio_ms: UInt64?
-    /// True on the single full-session job produced by the finalize pass.
+    /// True on the sentence jobs produced by the full-session finalize pass.
     var finalized: Bool?
+    /// 1-based speaker id assigned by the finalize pass (nil for single-speaker/un-diarized jobs).
+    var speaker: Int? = nil
 }
 
 struct Lang: Codable, Identifiable, Hashable {
@@ -173,6 +177,8 @@ struct Settings: Codable, Equatable {
     var theme: String
     /// UI language: "vi" or "en".
     var ui_language: String
+    /// Use a different TTS voice per speaker in finalized multi-speaker sessions.
+    var tts_multi_voice: Bool = true
 
     static let `default` = Settings(
         source_lang: "vi",
@@ -186,7 +192,8 @@ struct Settings: Codable, Equatable {
         max_new_tokens: 2048,
         tts_speed: 1.0,
         theme: "light",
-        ui_language: "vi"
+        ui_language: "vi",
+        tts_multi_voice: true
     )
 }
 

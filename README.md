@@ -34,6 +34,7 @@ Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device**
 - **Tự động nhận diện ngôn ngữ** theo từng câu — thoải mái trộn nhiều thứ tiếng trong một cuộc hội thoại.
 - **Bản dịch hiện ngay khi đang nói**, không phải chờ nói xong.
 - **Hoàn thiện toàn phiên khi dừng** — app tự động chạy finalize trên toàn bộ audio đã ghi, nhận dạng và dịch lại trọn ngữ cảnh, **chia lại câu** theo nội dung cuối rồi cập nhật lịch sử, audio lồng tiếng và phụ đề; mỗi câu trên giao diện hiển thị mốc thời gian dạng SRT.
+- **Tách người nói trong hội thoại** — khi hoàn thiện phiên, model CoreML chạy on-device gắn nhãn Người nói 1/2/3… cho từng câu, hiển thị badge màu cạnh mốc thời gian và trong lịch sử, thêm tiền tố người nói vào SRT và tùy chọn đọc mỗi người bằng một giọng khác nhau.
 - **Đọc thành tiếng liền mạch** theo hàng đợi, không cắt ngang câu đang đọc; thanh trượt tốc độ 0.25×–3× với các mốc snap 0.25×.
 - **Lịch sử theo phiên** — xem lại toàn bộ hội thoại và nghe lại bản lồng tiếng.
 - **Xuất audio và phụ đề SRT** — phụ đề SRT luôn dùng mốc thời gian của audio gốc; hỗ trợ cả bản realtime lẫn bản khớp mốc thời gian gốc (Sync SRT); TTS của phiên đã finalize cũng được xuất khớp mốc audio gốc; câu dịch dài hơn khoảng thời gian gốc sẽ được tăng tốc giữ cao độ (tối đa 3×) để không lệch mốc.
@@ -79,9 +80,9 @@ Sau khi mở, app sẽ xin quyền **Microphone** (khi bấm *Nói vào mic*) v�
 | Hạng mục | Yêu cầu / dung lượng |
 |---|---|
 | Hệ điều hành | macOS 14.2+ trên Apple Silicon (đã test M1 Pro 16 GB, macOS 26.7) |
-| Ứng dụng | ~18 MB DMG tải về · ~52 MB sau khi cài đặt |
+| Ứng dụng | ~25 MB DMG tải về · ~60 MB sau khi cài đặt (kèm model tách người nói ~7,6 MB) |
 | Model thiết yếu | ~1.2 GB tải về (Hy-MT2 1.8B Q4, TinyASR vi + en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 giọng) |
-| **Tổng dung lượng đĩa** | **~1.3 GB** (ứng dụng ~52 MB + model thiết yếu ~1.2 GB) |
+| **Tổng dung lượng đĩa** | **~1.3 GB** (ứng dụng ~60 MB + model thiết yếu ~1.2 GB) |
 | Gói ngôn ngữ TinyASR thêm | ~30–40 MB mỗi gói (~45–50 MB sau giải nén) |
 | RAM | ~1.5–2 GB khi dịch/đọc trực tiếp, ~0.4 GB khi nhàn rỗi; khuyến nghị 8 GB trở lên (thoải mái với 16 GB) |
 | CPU / GPU | Apple Silicon (M1 trở lên) · Metal |
@@ -107,7 +108,7 @@ App bundle được link **tĩnh** (`libbamboo_ffi.a`), không phụ thuộc th�
 
 | Thành phần | Vai trò |
 |---|---|
-| `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, xuất tệp |
+| `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, xuất tệp, tách người nói CoreML (`SpeakerDiarizer.swift`) |
 | `crates/bamboo-core/` | Engine thuần Rust: ASR, MT, TTS, audio, ngôn ngữ, model paths |
 | `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
 | `crates/bamboo-cli/` | CLI phát triển: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
@@ -151,7 +152,10 @@ cargo build --release -p bamboo-cli
 | [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) ([Telegram](https://telegram.org) / [Dmytro Karaush](https://github.com/dkaraush/tinyasr)) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Hy-MT2-1.8B GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) (Tencent Hunyuan) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [VietTiny-TTS](https://github.com/quzanh1130/VietTiny-TTS) (quzanh1130) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [WeSpeaker V2 CoreML](https://huggingface.co/FluidInference/speaker-diarization-coreml) (pyannote / WeSpeaker / Fluid Inference, bản chuyển đổi CoreML đã chỉnh sửa) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [QuickJS](https://github.com/quickjs-ng/quickjs) | [MIT](https://opensource.org/license/mit) |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/) |
+
+Model tách người nói được đóng gói trong app tại `app/Resources/models/`; xem `NOTICE.md` và `LICENSE` kèm theo để biết đầy đủ ghi công và phạm vi giấy phép. Mọi suy luận đều chạy on-device bằng CoreML.
 
 Dự án phát hành theo giấy phép [**MIT**](https://opensource.org/license/mit).

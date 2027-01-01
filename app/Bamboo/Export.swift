@@ -12,9 +12,13 @@ func srtTime(_ ms: Int) -> String {
 func srtString(_ cues: [Cue]) -> String {
     var out = ""
     var index = 1
+    let showSpeakers = Set(cues.compactMap { $0.speaker }).count > 1
     for cue in cues.sorted(by: { $0.start_ms < $1.start_ms }) {
-        let text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { continue }
+        if showSpeakers, let speaker = cue.speaker {
+            text = "[\(L("Người nói {0}", speaker))] \(text)"
+        }
         let start = max(0, cue.start_ms)
         let end = max(start + 1, cue.end_ms)
         out += "\(index)\n\(srtTime(start)) --> \(srtTime(end))\n\(text)\n\n"
@@ -137,7 +141,7 @@ func alignCuesToSource(sourceCues: [Cue], ttsCues: [Cue]) -> [Cue] {
         } else {
             end = rawEnd
         }
-        out.append(Cue(start_ms: start, end_ms: max(start + 1, end), text: c.text))
+        out.append(Cue(start_ms: start, end_ms: max(start + 1, end), text: c.text, speaker: c.speaker))
     }
     return out
 }
@@ -229,7 +233,7 @@ private func syncLayout(session: SessionGroup) -> [SyncBlock] {
             let relEnd = max(relStart + 1, c.end_ms - item.ttsStartMs)
             let cs = start + Int((Double(relStart) / Double(rate)).rounded())
             let ce = max(cs + 1, start + Int((Double(relEnd) / Double(rate)).rounded()))
-            outCues.append(Cue(start_ms: cs, end_ms: ce, text: c.text))
+            outCues.append(Cue(start_ms: cs, end_ms: ce, text: c.text, speaker: c.speaker))
         }
         blocks.append(SyncBlock(
             sourceTtsStartMs: item.ttsStartMs,

@@ -46,6 +46,8 @@ echo "==> [3/4] Bundle resources"
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/app/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/app/Resources/logo.png" "$APP/Contents/Resources/logo.png"
+# Speaker diarization CoreML model (WeSpeaker V2, CC-BY-4.0) + attribution notice.
+cp -R "$ROOT/app/Resources/models" "$APP/Contents/Resources/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 echo "==> [4/4] Code sign (ad-hoc)"

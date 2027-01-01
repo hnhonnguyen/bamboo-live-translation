@@ -192,6 +192,18 @@ final class AppModel: ObservableObject {
         return jobs.contains(where: { $0.session_id == sid })
     }
 
+    /// Distinct speakers known for a live session (after finalize diarization).
+    func speakerCount(_ sessionId: String) -> Int {
+        Set(jobs.filter { $0.session_id == sessionId }.compactMap { $0.speaker }).count
+    }
+
+    /// Speaker id to show on a row; single-speaker sessions do not show a speaker badge.
+    func visibleSpeaker(for job: Job) -> Int? {
+        guard let speaker = job.speaker else { return nil }
+        if let sid = job.session_id, speakerCount(sid) <= 1 { return nil }
+        return speaker
+    }
+
     func lang(_ code: String) -> Lang? {
         if code == "auto" { return .auto }
         return langs.first(where: { $0.code == code })

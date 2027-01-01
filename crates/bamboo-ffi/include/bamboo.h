@@ -21,9 +21,15 @@ extern "C" {
 
 typedef struct Bamboo Bamboo;
 typedef void (*bamboo_event_fn)(const char *event_json, void *userdata);
+/* Speaker diarization hook: returns a malloc/strdup-allocated JSON string
+ * {"speakers":[...]} (one 1-based speaker per cue), or NULL if unavailable.
+ * Rust frees the returned pointer with free(). Called on a background thread. */
+typedef char *(*bamboo_diarize_fn)(const char *wav_path, const char *cues_json, void *userdata);
 
 /* Creates the app state (loads settings + history from disk, spawns nothing heavy). */
 Bamboo *bamboo_new(bamboo_event_fn callback, void *userdata);
+/* Registers the optional host diarizer used by the live-session finalize pass. */
+void bamboo_set_diarizer(Bamboo *b, bamboo_diarize_fn callback, void *userdata);
 void bamboo_free(Bamboo *b);
 void bamboo_string_free(char *s);
 

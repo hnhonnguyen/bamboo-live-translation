@@ -34,6 +34,7 @@ Bamboo Live Translation is a **100% on-device** live translation app for Apple S
 - **Automatic language detection** per sentence — mix multiple languages in one conversation.
 - **Translations appear while you speak**, without waiting for the sentence to finish.
 - **Full-session finalize on stop** — the app automatically re-runs recognition and translation with full context over the recorded audio, **re-splits sentences** from the final content, then updates history, dubbed audio, and subtitles; every sentence shows an SRT-style timestamp on the UI.
+- **Speaker labeling in conversations** — when a session is finalized, an on-device CoreML model labels each sentence Speaker 1/2/3…, shows a colored badge next to its timestamp and in history, prefixes speaker names in exported SRT, and can optionally dub each speaker with a different voice.
 - **Seamless speech playback** with a queue that never cuts off the current sentence; a snap-to-step speed slider from 0.25× to 3×.
 - **Per-session history** — review the full conversation and replay the dubbed audio.
 - **Audio and SRT export** — SRT subtitles always use the original audio timestamps; supports both realtime and source-timestamp-aligned (Sync SRT) modes; finalized session TTS is exported aligned to the original audio timeline; translated sentences longer than their original slot are sped up pitch-preservingly (up to 3×) to keep sync.
@@ -79,9 +80,9 @@ After launch, the app will request **Microphone** access (when you click *Speak 
 | Item | Requirement / size |
 |---|---|
 | Operating system | macOS 14.2+ on Apple Silicon (tested on M1 Pro 16 GB, macOS 26.7) |
-| App | ~18 MB DMG download · ~52 MB installed |
+| App | ~25 MB DMG download · ~60 MB installed (includes the ~7.6 MB speaker diarization model) |
 | Essential models | ~1.2 GB download (Hy-MT2 1.8B Q4, TinyASR vi + en, Silero VAD, TinyPar, TinyLID, VietTiny-TTS 24 voices) |
-| **Total disk space** | **~1.3 GB** (app ~52 MB + essential models ~1.2 GB) |
+| **Total disk space** | **~1.3 GB** (app ~60 MB + essential models ~1.2 GB) |
 | Additional TinyASR language packs | ~30–40 MB each (~45–50 MB unpacked) |
 | RAM | ~1.5–2 GB during live translation/text-to-speech, ~0.4 GB idle; 8 GB+ recommended (16 GB comfortable) |
 | CPU / GPU | Apple Silicon (M1 or newer) · Metal |
@@ -107,7 +108,7 @@ The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend 
 
 | Component | Role |
 |---|---|
-| `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, file export |
+| `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, file export, CoreML speaker diarization (`SpeakerDiarizer.swift`) |
 | `crates/bamboo-core/` | Pure Rust engines: ASR, MT, TTS, audio, languages, model paths |
 | `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
 | `crates/bamboo-cli/` | Development CLI: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
@@ -151,7 +152,10 @@ cargo build --release -p bamboo-cli
 | [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) ([Telegram](https://telegram.org) / [Dmytro Karaush](https://github.com/dkaraush/tinyasr)) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Hy-MT2-1.8B GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) (Tencent Hunyuan) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [VietTiny-TTS](https://github.com/quzanh1130/VietTiny-TTS) (quzanh1130) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [WeSpeaker V2 CoreML](https://huggingface.co/FluidInference/speaker-diarization-coreml) (pyannote / WeSpeaker / Fluid Inference, modified CoreML conversion) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [QuickJS](https://github.com/quickjs-ng/quickjs) | [MIT](https://opensource.org/license/mit) |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/) |
+
+The speaker diarization model is bundled at `app/Resources/models/`; see the accompanying `NOTICE.md` and `LICENSE` for full attribution and license scope. All inference runs on-device via CoreML.
 
 Released under the [**MIT**](https://opensource.org/license/mit) license.

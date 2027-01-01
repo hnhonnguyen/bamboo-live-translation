@@ -74,6 +74,19 @@ fn guarded_new(callback: Option<extern "C" fn(*const c_char, *mut c_void)>, user
     }
 }
 
+/// Register the host speaker-diarizer callback (called from the finalize background thread).
+#[no_mangle]
+pub extern "C" fn bamboo_set_diarizer(
+    b: *mut Bamboo,
+    callback: Option<extern "C" fn(*const c_char, *const c_char, *mut c_void) -> *mut c_char>,
+    userdata: *mut c_void,
+) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some(st) = (unsafe { state(b) }) else { return };
+        *st.diarizer.lock().unwrap() = callback.map(|callback| DiarizeHook { callback, userdata: userdata as usize });
+    });
+}
+
 #[no_mangle]
 pub extern "C" fn bamboo_free(b: *mut Bamboo) {
     if b.is_null() {

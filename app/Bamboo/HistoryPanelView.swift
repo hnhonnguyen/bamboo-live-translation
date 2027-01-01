@@ -273,14 +273,29 @@ struct SessionHistoryCard: View {
             // Full transcript of the session — one sentence per line.
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(transcriptLines.enumerated()), id: \.offset) { _, line in
-                    HStack(alignment: .top, spacing: 6) {
+                    HStack(alignment: .top, spacing: 5) {
                         if let time = line.time {
                             Text(time)
                                 .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                                 .foregroundColor(Palette.ink4)
                                 .monospacedDigit()
                                 .padding(.top, 2.5)
-                                .frame(width: 62, alignment: .leading)
+                                .frame(width: 32, alignment: .leading)
+                        }
+                        if let speaker = line.speaker {
+                            HStack(spacing: 2) {
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 7.5, weight: .bold))
+                                Text("\(speaker)")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .monospacedDigit()
+                            }
+                            .foregroundColor(speakerColor(speaker))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1.5)
+                            .background(speakerColor(speaker).opacity(0.14), in: Capsule())
+                            .padding(.top, 1.5)
+                            .help(L("Người nói {0}", speaker))
                         }
                         Text(line.text)
                             .font(serifFont(13.5))
@@ -330,16 +345,23 @@ struct SessionHistoryCard: View {
         .onHover { hovering.value = $0 }
     }
 
-    private var transcriptLines: [(time: String?, text: String)] {
-        let cues = group.sourceCues
-        if !cues.isEmpty {
-            return cues.map { c in
-                let s = max(0, c.start_ms)
-                let compact = String(format: "%02d:%02d", s / 60_000, (s % 60_000) / 1_000)
-                return (compact, c.text)
-            }.filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var transcriptLines: [(time: String?, speaker: Int?, text: String)] {
+        let showSpeakers = Set(group.jobs.compactMap { $0.speaker }).count > 1
+        var lines: [(time: String?, speaker: Int?, text: String)] = []
+        for job in group.jobs {
+            let cues = (job.source_cues ?? []).sorted { $0.start_ms < $1.start_ms }
+            if !cues.isEmpty {
+                for c in cues where !c.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let s = max(0, c.start_ms)
+                    let compact = String(format: "%02d:%02d", s / 60_000, (s % 60_000) / 1_000)
+                    let speaker = showSpeakers ? (c.speaker ?? job.speaker) : nil
+                    lines.append((compact, speaker, c.text))
+                }
+            } else if !job.asr.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lines.append((nil, nil, job.asr.text))
+            }
         }
-        return group.jobs.map { (nil, $0.asr.text) }
+        return lines
     }
 
     private var iconName: String {

@@ -184,6 +184,42 @@ pub fn viet_voice(id: &str) -> Option<&'static VietVoice> {
     VIETVOICES.iter().find(|v| v.id == id)
 }
 
+/// Pick a distinct VietTiny voice for a speaker (0-based): speaker 0 keeps the user's chosen voice,
+/// later speakers alternate gender and never reuse a voice. Skips the novelty "adam_bua" voice unless
+/// it is the user's base voice.
+pub fn speaker_voice(base: &str, speaker_index: usize) -> &'static str {
+    let base_voice = viet_voice(base).or_else(|| viet_voice("hai_dang")).unwrap_or(&VIETVOICES[0]);
+    if speaker_index == 0 {
+        return base_voice.id;
+    }
+    let mut ordered: Vec<&'static VietVoice> = vec![base_voice];
+    while ordered.len() < VIETVOICES.len() {
+        let prev_gender = ordered.last().map(|v| v.gender).unwrap_or("Nam");
+        let want_opposite = ordered.len() % 2 == 1;
+        let target_gender = if want_opposite {
+            if prev_gender == "Nữ" { "Nam" } else { "Nữ" }
+        } else {
+            base_voice.gender
+        };
+        let pick = VIETVOICES
+            .iter()
+            .find(|v| {
+                !ordered.iter().any(|o| o.id == v.id)
+                    && v.gender == target_gender
+                    && (v.id != "adam_bua" || base_voice.id == "adam_bua")
+            })
+            .or_else(|| {
+                VIETVOICES
+                    .iter()
+                    .find(|v| !ordered.iter().any(|o| o.id == v.id) && (v.id != "adam_bua" || base_voice.id == "adam_bua"))
+            })
+            .or_else(|| VIETVOICES.iter().find(|v| !ordered.iter().any(|o| o.id == v.id)));
+        let Some(v) = pick else { break };
+        ordered.push(v);
+    }
+    ordered.get(speaker_index).map(|v| v.id).unwrap_or(base_voice.id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,5 +235,26 @@ mod tests {
         }
         assert_eq!(VIETVOICES.len(), 24);
         assert_eq!(packs_for("zh-Hant")[0].id, "zh");
+    }
+
+    #[test]
+    fn speaker_voices_are_distinct_and_alternate_gender() {
+        let base = "hai_dang";
+        let v0 = speaker_voice(base, 0);
+        let v1 = speaker_voice(base, 1);
+        let v2 = speaker_voice(base, 2);
+        assert_eq!(v0, base);
+        assert_ne!(v0, v1);
+        assert_ne!(v1, v2);
+        assert_eq!(viet_voice(v1).unwrap().gender, "Nữ");
+        assert_eq!(viet_voice(v2).unwrap().gender, "Nam");
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..VIETVOICES.len() {
+            let id = speaker_voice("truc_ly", i);
+            assert!(seen.insert(id), "voice {id} reused for speaker {i}");
+        }
+        // Unknown/base fallback stays valid.
+        assert_eq!(speaker_voice("does-not-exist", 0), "hai_dang");
+        assert_eq!(speaker_voice(base, 99), base);
     }
 }

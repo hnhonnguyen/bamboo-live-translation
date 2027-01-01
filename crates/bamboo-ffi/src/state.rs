@@ -59,6 +59,8 @@ pub struct Settings {
     pub theme: String,
     /// UI language: "vi" (default) or "en".
     pub ui_language: String,
+    /// Use a different TTS voice per speaker in finalized multi-speaker sessions.
+    pub tts_multi_voice: bool,
 }
 
 impl Default for Settings {
@@ -76,6 +78,7 @@ impl Default for Settings {
             tts_speed: 1.0,
             theme: "light".into(),
             ui_language: "vi".into(),
+            tts_multi_voice: true,
         }
     }
 }
@@ -160,6 +163,9 @@ pub struct Cue {
     pub start_ms: u64,
     pub end_ms: u64,
     pub text: String,
+    /// 1-based speaker id for finalized live sessions (None for other jobs / not diarized).
+    #[serde(default)]
+    pub speaker: Option<u32>,
 }
 
 /// One item of the pipeline: three outputs, filled from whichever step the user fed.
@@ -210,11 +216,24 @@ pub struct Job {
     /// True on the single job produced by the full-session finalize pass after a live session stops.
     #[serde(default)]
     pub finalized: bool,
+    /// 1-based speaker id assigned by the finalize pass (None for single-speaker/un-diarized jobs).
+    #[serde(default)]
+    pub speaker: Option<u32>,
 }
 
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
+
+/// Host-provided speaker diarizer callback (implemented in Swift with CoreML).
+#[derive(Clone, Copy)]
+pub struct DiarizeHook {
+    pub callback: extern "C" fn(*const c_char, *const c_char, *mut c_void) -> *mut c_char,
+    pub userdata: usize,
+}
+
+unsafe impl Send for DiarizeHook {}
+unsafe impl Sync for DiarizeHook {}
 
 pub struct MtSlot {
     pub path: Option<PathBuf>,
@@ -252,6 +271,8 @@ pub struct AppState {
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub counter: AtomicU64,
     pub say_voices: Mutex<Vec<SayVoiceInfo>>,
+    /// Optional host callback used by the finalize pass to label speakers (CoreML in Swift).
+    pub diarizer: Mutex<Option<DiarizeHook>>,
     save_lock: Mutex<()>,
     pub sink: EventSink,
 }
@@ -309,6 +330,7 @@ impl AppState {
             downloads: Mutex::new(HashMap::new()),
             counter: AtomicU64::new(1),
             say_voices: Mutex::new(Vec::new()),
+            diarizer: Mutex::new(None),
             save_lock: Mutex::new(()),
             sink,
         });

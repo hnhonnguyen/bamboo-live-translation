@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Thin Swift wrapper around the C ABI exported by crates/bamboo-ffi.
@@ -15,6 +16,21 @@ final class RustCore {
             let core = Unmanaged<RustCore>.fromOpaque(userdata).takeUnretainedValue()
             core.dispatch(text)
         }, userdata)
+        if let handle {
+            bamboo_set_diarizer(handle, { wavPtr, cuesPtr, userdata in
+                guard let wavPtr, let cuesPtr, let userdata else { return nil }
+                let core = Unmanaged<RustCore>.fromOpaque(userdata).takeUnretainedValue()
+                let wav = String(cString: wavPtr)
+                let cues = String(cString: cuesPtr)
+                return core.diarize(wavPath: wav, cuesJson: cues)
+            }, userdata)
+        }
+    }
+
+    /// Called by the Rust finalize thread; returns a strdup'd JSON string (freed by Rust with free()).
+    private func diarize(wavPath: String, cuesJson: String) -> UnsafeMutablePointer<CChar>? {
+        guard let json = SpeakerDiarizer.shared.diarize(wavPath: wavPath, cuesJson: cuesJson) else { return nil }
+        return strdup(json)
     }
 
     deinit {

@@ -125,6 +125,18 @@ enum Palette {
     static let shadow = Color.adaptive(light: 0x000000, dark: 0x000000, lightAlpha: 0.10, darkAlpha: 0.35)
 }
 
+/// Accent colour for a 1-based speaker id (consistent between dialogue rows, history and badges).
+func speakerColor(_ speaker: Int) -> Color {
+    switch (max(1, speaker) - 1) % 6 {
+    case 0: return Palette.green
+    case 1: return Palette.blue
+    case 2: return Palette.violet
+    case 3: return Palette.amber
+    case 4: return Palette.red
+    default: return Palette.bamboo
+    }
+}
+
 func uiFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
     .system(size: size, weight: weight)
 }
