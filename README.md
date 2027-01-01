@@ -4,8 +4,8 @@
 
 <h1 align="center">Bamboo Live Translation</h1>
 <p align="center">
-  <strong>Dịch trực tiếp on-device trên macOS — 100% offline, dữ liệu không rời khỏi máy</strong><br>
-  TinyASR → Hy-MT2 → VietTiny-TTS · SwiftUI · Rust · Apple Liquid Glass
+  <strong>Dịch trực tiếp ngay trên máy Mac — 100% offline, dữ liệu không rời khỏi máy</strong><br>
+  Họp · Video · Bài giảng · Cuộc gọi · Văn bản
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 
 ## Giới thiệu
 
-Bamboo Live Translation là ứng dụng dịch trực tiếp **on-device** cho macOS Apple Silicon: nhận dạng giọng nói bằng **TinyASR**, dịch bằng **Hy-MT2** (llama.cpp Metal) và đọc thành tiếng bằng **VietTiny-TTS** / macOS `say`. Toàn bộ âm thanh, văn bản và lịch sử được xử lý và lưu trên máy; sau khi tải model, ứng dụng chạy hoàn toàn offline.
+Bamboo Live Translation là trợ lý phiên dịch ngay trên máy Mac, giúp bạn hiểu và làm việc bằng nhiều ngôn ngữ trong cuộc họp, video, bài giảng, cuộc gọi hay văn bản. Ứng dụng dịch trực tiếp theo thời gian thực và đọc bản dịch thành tiếng. Mọi âm thanh, văn bản và lịch sử được xử lý và lưu trên máy; sau khi tải model, ứng dụng chạy hoàn toàn offline và không gửi dữ liệu ra ngoài.
 
 ## Tính năng
 
