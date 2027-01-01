@@ -111,7 +111,7 @@ The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend 
 | `app/Bamboo/` | SwiftUI app: Liquid Glass, live UI, audio capture, playback queue, file export, CoreML speaker diarization (`SpeakerDiarizer.swift`) |
 | `crates/bamboo-core/` | Pure Rust engines: ASR, MT, TTS, audio, languages, model paths |
 | `crates/bamboo-ffi/` | C ABI (`bamboo.h`) + state, pipeline, live session, preview, downloads |
-| `crates/bamboo-cli/` | Development CLI: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto` |
+| `crates/bamboo-cli/` | Development CLI: `models`, `asr`, `mt`, `tts`, `pipeline`, `live-sim`, `auto`, `app` (UI bridge for agents) |
 | `vendor/tinyasr/`, `vendor/viettiny/` | TinyASR and VietTiny-TTS (Apache-2.0, Rust ports) |
 | `scripts/` | Build app/DMG, fetch models, generate icons, Homebrew release |
 
@@ -126,6 +126,7 @@ The app bundle is **statically** linked (`libbamboo_ffi.a`) and does not depend 
 | `…/audio/session-<id>-tts.wav` | Combined TTS for a listening session (24 kHz) |
 | `…/models/` | Hy-MT2 GGUF, TinyASR packs + VAD/TinyPar/TinyLID, VietTiny-TTS |
 | `…/logs/latency.log` | Latency diagnostics log (audio in → ASR → MT → TTS → playback), rotates at 5 MB |
+| `…/bridge.sock` | JSON-lines Unix socket to control the running app for agents (current user only) |
 
 Set `BAMBOO_DATA_DIR` to use a different data directory for testing.
 
@@ -145,6 +146,26 @@ cargo build --release -p bamboo-cli
 ./target/release/bamboo-cli mt --to vi "Hello, how are you?"
 ./target/release/bamboo-cli pipeline out.wav --src vi --tgt en --voice truc_ly --out-dir out/
 ```
+
+### Agent UI bridge (`bridge.sock`)
+
+The app automatically opens a current-user-only Unix socket at `…/bridge.sock` (override with `BAMBOO_BRIDGE_SOCKET`, disable with `BAMBOO_BRIDGE_DISABLE=1`). The protocol is **JSON Lines**: send `{"id":1,"cmd":"..."}` → receive `{"id":1,"ok":true,"data":...}`; the `subscribe` command switches the connection to an NDJSON event stream (`snapshot`, then `live-state`, `live-update`, `live-preview`, `job-update`, `job-remove`, `session-finalize`, `settings`, `toast`...). The bridge drives the live app directly (UI state, live sessions, history) and opens no network port.
+
+Commands: `ping`, `status`, `sources`, `set_source`, `start`, `stop`, `new_session`, `settings`, `update_settings`, `history`, `job`, `submit_file`, `submit_text`, `stop_playback`, `delete_job`, `delete_session`, `clear_history`, `subscribe` / `unsubscribe`.
+
+```bash
+cargo build --release -p bamboo-cli
+./target/release/bamboo-cli app status
+./target/release/bamboo-cli app set-source system          # or mic, app:<app name>, bundle id
+./target/release/bamboo-cli app update-settings --patch '{"source_lang":"en","target_lang":"vi"}'
+./target/release/bamboo-cli app start                     # or --source system
+./target/release/bamboo-cli app watch --events live-state,live-update,live-preview,job-update,session-finalize
+./target/release/bamboo-cli app stop
+./target/release/bamboo-cli app submit-file /path/to/audio.wav
+./target/release/bamboo-cli app history --limit 10
+```
+
+You can also send JSON directly to the socket, or use `--socket` (before `app`) / `BAMBOO_BRIDGE_SOCKET`. Microphone and System Audio Recording permissions still belong to the app and are granted by macOS; the bridge does not bypass them.
 
 ## Models & Licenses
 
