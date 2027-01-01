@@ -67,24 +67,30 @@ pub fn warmup_mt(state: Arc<AppState>) {
 // ---------------------------------------------------------------------------------------------
 
 /// Normalize transcript text for comparing a live draft with its committed sentence:
-/// lowercase, drop punctuation (TinyASR commits often add commas) and collapse whitespace.
+/// keep lowercase alphanumerics only. Punctuation, hyphens and spacing are ignored so e.g.
+/// "real-time" and "real time", or TinyASR's changing comma placement, compare equal.
 pub fn norm_match_text(s: &str) -> String {
     let mut out = String::new();
-    let mut pending_space = false;
     for ch in s.chars() {
         if ch.is_alphanumeric() {
-            if pending_space && !out.is_empty() {
-                out.push(' ');
-            }
-            pending_space = false;
             for lc in ch.to_lowercase() {
                 out.push(lc);
             }
-        } else if ch.is_whitespace() {
-            pending_space = true;
         }
     }
     out
+}
+
+/// Draft translation should cover only the first complete sentence of TinyASR's open text:
+/// that is the sentence it will commit next, so the draft can be reused as the final translation
+/// instead of translating a partial that already includes the start of the next sentence.
+pub fn preview_draft_source(text: &str) -> String {
+    let parts = split_sentences(text);
+    if parts.len() > 1 {
+        parts[0].clone()
+    } else {
+        text.trim().to_string()
+    }
 }
 
 struct PreviewInFlight {
@@ -159,13 +165,12 @@ impl PreviewHub {
         if inner.session_gen != gen {
             return;
         }
+        // Stop accepting new drafts, but leave an in-flight/completed draft in place: the final
+        // sentence committed at Stop may still reuse it (the preview worker exits after finishing
+        // because `open` is false; a matching final job cancels a mismatching draft).
         inner.open = false;
         inner.partial.clear();
         inner.last_attempt_norm.clear();
-        inner.last = None;
-        if let Some(f) = &inner.in_flight {
-            f.cancel.store(true, Ordering::Relaxed);
-        }
         self.cv.notify_all();
     }
 
@@ -290,6 +295,9 @@ pub fn spawn_preview_worker(state: Arc<AppState>, gen: u64) {
 }
 
 fn translate_preview_text(state: &Arc<AppState>, source: &str, target_code: &str, cancel: &Arc<AtomicBool>) -> Result<String, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(String::new());
+    }
     let tgt = find_lang(target_code).ok_or_else(|| format!("Ngôn ngữ đích không hợp lệ: {target_code}"))?;
     let model_path = mt_model_path(state)?;
     let settings = state.settings_snapshot();
@@ -298,6 +306,9 @@ fn translate_preview_text(state: &Arc<AppState>, source: &str, target_code: &str
     params.max_tokens = settings.max_new_tokens;
     // Shares the one llama.cpp context with final translations (guarded by the final-waiter counter).
     let mut slot = state.mt.lock().unwrap();
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(String::new());
+    }
     let engine = ensure_mt_loaded(&mut slot, &model_path)?;
     let mut last_emit = Instant::now() - Duration::from_millis(120);
     let mut on_delta = |d: &str| {
@@ -406,14 +417,20 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
         let t_prev = Instant::now();
         let result = translate_preview_text(&state, &source, &target, &cancel);
         let mut final_view: Option<(String, String, &'static str, Option<String>)> = None;
-        let mut preview_cancelled = false;
+        let preview_cancelled = cancel.load(Ordering::Relaxed);
         {
             let mut inner = state.preview.inner.lock().unwrap();
-            let was_cancelled = cancel.load(Ordering::Relaxed);
-            preview_cancelled = was_cancelled;
-            let inflight_text = inner.in_flight.take().map(|f| f.text).unwrap_or_default();
-            inner.last_attempt_norm = norm.clone();
-            if !was_cancelled && inner.open && inner.session_gen == gen {
+            let was_cancelled = preview_cancelled;
+            let same_session = inner.session_gen == gen;
+            let inflight_text = if same_session {
+                inner.in_flight.take().map(|f| f.text).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            if same_session {
+                inner.last_attempt_norm = norm.clone();
+            }
+            if same_session && !was_cancelled {
                 match result {
                     Ok(full) => {
                         let text = if full.trim().is_empty() {
@@ -421,22 +438,24 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
                         } else {
                             full
                         };
-                        let partial_norm = norm_match_text(&inner.partial);
-                        let still_current = partial_norm == norm;
-                        let partial_active = !partial_norm.is_empty();
                         if !text.trim().is_empty() {
+                            // Keep the finished draft even if the session just stopped so the last
+                            // committed sentence can reuse it; only emit while the session is open.
                             inner.last = Some(PreviewDone { norm: norm.clone(), target: target.clone(), text: text.clone() });
-                            // Show the finished draft even if the partial advanced slightly: the work is
-                            // already done, and the next draft will refresh it after the throttle interval.
-                            if still_current || partial_active {
-                                final_view = Some((source.clone(), text, "done", None));
+                            if inner.open {
+                                let partial_norm = norm_match_text(&inner.partial);
+                                let still_current = partial_norm == norm;
+                                let partial_active = !partial_norm.is_empty();
+                                if still_current || partial_active {
+                                    final_view = Some((source.clone(), text, "done", None));
+                                }
                             }
-                        } else if still_current {
+                        } else if inner.open && norm_match_text(&inner.partial) == norm {
                             final_view = Some((source.clone(), String::new(), "idle", None));
                         }
                     }
                     Err(e) => {
-                        if norm_match_text(&inner.partial) == norm {
+                        if inner.open && norm_match_text(&inner.partial) == norm {
                             final_view = Some((source.clone(), String::new(), "error", Some(e)));
                         }
                     }
@@ -659,7 +678,7 @@ pub fn translate_live_job(state: &Arc<AppState>, job_id: &str, seq: u64) {
         let tgt = job.as_ref().map(|j| j.tgt_lang.clone()).unwrap_or_default();
         if !text.is_empty() {
             let t_reuse = Instant::now();
-            let reused = state.preview.take_for_final(&text, &tgt, Duration::from_millis(700));
+            let reused = state.preview.take_for_final(&text, &tgt, Duration::from_millis(2500));
             crate::latency::log(
                 "live.mt_reuse",
                 &format!(
@@ -683,7 +702,12 @@ pub fn translate_live_job(state: &Arc<AppState>, job_id: &str, seq: u64) {
         }
     };
     if matches!(outcome, MtOutcome::Done) {
+        // Speaker diarization runs off the audio thread in parallel with MT; wait only if it has not
+        // finished yet so the sentence is spoken with the right speaker voice.
+        wait_live_speaker(state, job_id, Duration::from_millis(1200));
         speak_job(state, job_id, false);
+    } else {
+        state.live_speaker_slots.lock().unwrap().remove(job_id);
     }
 }
 
@@ -1441,23 +1465,22 @@ fn host_diarize(state: &AppState, wav: &Path, cues: &[Cue]) -> Option<Vec<u32>> 
     Some(resp.speakers)
 }
 
-/// Assign a live sentence to Speaker 1/2 using the host CoreML online diarizer.
-/// `utterance` is the utterance PCM (16 kHz) starting at `utterance_offset_ms` on the session timeline.
-pub fn live_speaker_for(
+/// Extract the PCM window used to assign a live sentence to Speaker 1/2.
+/// `pcm` is 16 kHz mono starting at `pcm_base_ms` on the session timeline.
+pub fn live_speaker_slice(
     state: &AppState,
     session_id: &str,
-    utterance: &[f32],
-    utterance_offset_ms: u64,
+    pcm: &[f32],
+    pcm_base_ms: u64,
     start_ms: u64,
     end_ms: u64,
-) -> Option<u32> {
-    let hook = (*state.live_diarizer.lock().unwrap())?;
-    let len = utterance.len();
-    if len == 0 || session_id.is_empty() {
+) -> Option<Vec<f32>> {
+    if session_id.is_empty() || pcm.is_empty() || state.live_diarizer.lock().unwrap().is_none() {
         return None;
     }
+    let len = pcm.len();
     let sr = 16_000i64;
-    let base = utterance_offset_ms as i64;
+    let base = pcm_base_ms as i64;
     let rel = |ms: u64| -> i64 { ((ms as i64 - base) * sr / 1000).max(0) };
     let pad = 1_280usize; // 80 ms of context on each side
     let mut s = (rel(start_ms) as usize).min(len).saturating_sub(pad);
@@ -1465,23 +1488,78 @@ pub fn live_speaker_for(
     if e <= s {
         return None;
     }
-    // Very short fragments: fall back to the whole utterance so there is enough speech to embed.
+    // Very short fragments: widen symmetrically around the sentence instead of using the whole buffer.
     if e - s < 1_600 {
-        s = 0;
-        e = len;
+        let center = (s + e) / 2;
+        s = center.saturating_sub(1_600).min(len.saturating_sub(1_600));
+        e = (s + 3_200).min(len);
+        if e <= s {
+            return None;
+        }
     }
-    let sid = std::ffi::CString::new(session_id).ok()?;
-    let t_diar = Instant::now();
-    let spk = (hook.callback)(sid.as_ptr(), utterance[s..e].as_ptr(), e - s, hook.userdata as *mut std::ffi::c_void);
-    crate::latency::log(
-        "live.speaker",
-        &format!("sid={session_id} speaker={spk} samples={} ms={}", e - s, t_diar.elapsed().as_millis()),
-    );
-    if spk > 0 {
-        Some(spk as u32)
-    } else {
-        None
+    Some(pcm[s..e].to_vec())
+}
+
+/// Ordered worker: runs the host CoreML online diarizer for committed sentences without blocking
+/// audio recognition or MT, keeping speaker-cluster order identical to sentence order.
+fn live_diarize_worker(state: Arc<AppState>, rx: std::sync::mpsc::Receiver<LiveDiarizeRequest>) {
+    while let Ok((job_id, session_id, pcm)) = rx.recv() {
+        let hook = *state.live_diarizer.lock().unwrap();
+        let t_diar = Instant::now();
+        let mut spk = 0i32;
+        if let Some(hook) = hook {
+            if let Ok(sid) = std::ffi::CString::new(session_id.as_str()) {
+                spk = (hook.callback)(sid.as_ptr(), pcm.as_ptr(), pcm.len(), hook.userdata as *mut std::ffi::c_void);
+            }
+        }
+        let speaker = if spk > 0 { Some(spk as u32) } else { None };
+        crate::latency::log(
+            "live.speaker",
+            &format!(
+                "sid={session_id} job={job_id} speaker={spk} samples={} ms={}",
+                pcm.len(),
+                t_diar.elapsed().as_millis()
+            ),
+        );
+        state.modify_job(&job_id, |job| {
+            job.speaker = speaker;
+            for cue in job.source_cues.iter_mut() {
+                cue.speaker = speaker;
+            }
+        });
+        if let Some(slot) = state.live_speaker_slots.lock().unwrap().get(&job_id).cloned() {
+            let mut inner = slot.state.lock().unwrap();
+            inner.done = true;
+            inner.speaker = speaker;
+            slot.cv.notify_all();
+        }
     }
+}
+
+fn ensure_live_diarize_worker(state: &Arc<AppState>) -> Option<std::sync::mpsc::Sender<LiveDiarizeRequest>> {
+    let mut guard = state.live_diarize_tx.lock().unwrap();
+    if let Some(tx) = guard.as_ref() {
+        return Some(tx.clone());
+    }
+    if state.live_diarizer.lock().unwrap().is_none() {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<LiveDiarizeRequest>();
+    let st = state.clone();
+    spawn_named("bamboo-diarize-live", move || live_diarize_worker(st, rx));
+    *guard = Some(tx.clone());
+    Some(tx)
+}
+
+/// Wait for a live sentence's speaker label (or `timeout`) before speaking; drops its completion slot.
+fn wait_live_speaker(state: &AppState, job_id: &str, timeout: Duration) {
+    let slot = state.live_speaker_slots.lock().unwrap().remove(job_id);
+    let Some(slot) = slot else { return };
+    let inner = slot.state.lock().unwrap();
+    if inner.done {
+        return;
+    }
+    let _ = slot.cv.wait_timeout(inner, timeout).unwrap();
 }
 
 /// Voice id and (for macOS say) voice index for a live sentence based on its online speaker id.
@@ -1908,7 +1986,7 @@ pub fn on_live_commit(
     detected_lang: Option<&str>,
     tgt_lang: &str,
     voice: &str,
-    speaker: Option<u32>,
+    diarize_pcm: Option<Vec<f32>>,
 ) {
     let text = text.trim().to_string();
     state.preview.on_commit(&text);
@@ -1921,6 +1999,7 @@ pub fn on_live_commit(
     let original_audio_path = session_id
         .as_ref()
         .map(|sid| state.paths.audio_dir().join(format!("session-{sid}-src.wav")).display().to_string());
+    let has_diarize = diarize_pcm.is_some();
     let job = Job {
         id: state.next_id(),
         created_at: now_ms(),
@@ -1936,30 +2015,37 @@ pub fn on_live_commit(
         tts: TtsView::pending(),
         live: true,
         audio_path: None,
-        session_id,
+        session_id: session_id.clone(),
         // Word times from TinyASR (seconds since session start) → source-language SRT cue.
-        source_cues: vec![Cue { speaker, start_ms, end_ms: end_ms.max(start_ms + 1), text }],
+        source_cues: vec![Cue { speaker: None, start_ms, end_ms: end_ms.max(start_ms + 1), text }],
         tts_cues: Vec::new(),
         original_audio_path,
         session_audio_path: None,
         session_audio_ms: None,
         finalized: false,
-        speaker,
+        speaker: None,
     };
     let id = job.id.clone();
     crate::latency::log(
         "live.commit",
         &format!(
-            "sid={} job={} speaker={:?} start_ms={} end_ms={} chars={}",
+            "sid={} job={} start_ms={} end_ms={} chars={} diarize={}",
             job.session_id.clone().unwrap_or_default(),
             id,
-            speaker,
             start_ms,
             end_ms,
-            job.asr.text.chars().count()
+            job.asr.text.chars().count(),
+            has_diarize
         ),
     );
     state.insert_job(job);
+    // Queue speaker assignment off the audio thread (ordered, processed in parallel with MT).
+    if let (Some(pcm), Some(sid)) = (diarize_pcm, session_id) {
+        if let Some(tx) = ensure_live_diarize_worker(state) {
+            state.live_speaker_slots.lock().unwrap().insert(id.clone(), Arc::new(SpeakerSlot::new()));
+            let _ = tx.send((id.clone(), sid, pcm));
+        }
+    }
     let state2 = state.clone();
     let id2 = id.clone();
     let seq = state.live_seq.fetch_add(1, Ordering::SeqCst);
@@ -1977,6 +2063,7 @@ mod tests {
             norm_match_text("Xin chào các bạn hôm nay trời đẹp quá.")
         );
         assert_eq!(norm_match_text("你好，世界！"), norm_match_text("你好世界"));
+        assert_eq!(norm_match_text("real-time"), norm_match_text("real time"));
         assert_ne!(norm_match_text("Hello"), norm_match_text("Goodbye"));
     }
 

@@ -150,10 +150,12 @@ pub fn push(state: &AppState, pcm: Vec<f32>) {
 }
 
 /// Ask the live thread to finish the open sentence and stop.
+/// Blocks briefly if the audio queue is full so Stop is never dropped; the caller stops
+/// capture before calling this, so the live thread drains the queue and processes Stop.
 pub fn stop(state: &AppState) {
     let tx = state.live_tx.lock().unwrap().clone();
     if let Some(tx) = tx {
-        let _ = tx.try_send(LiveMsg::Stop);
+        let _ = tx.send(LiveMsg::Stop);
     }
 }
 
@@ -208,6 +210,18 @@ enum StreamCmd {
 struct StreamResult {
     commits: Vec<Vec<Word>>,
     error: Option<String>,
+    /// True when commits were already emitted to the pipeline as TinyASR froze them.
+    emitted_live: bool,
+}
+
+/// Context for emitting TinyASR streaming commits immediately in auto-language segments.
+struct StreamCommitCtx {
+    session_id: Option<String>,
+    offset_ms: u64,
+    job_src: String,
+    detected: Option<String>,
+    tgt_code: String,
+    voice: String,
 }
 
 struct StreamHandle {
@@ -231,19 +245,21 @@ fn emit_partial(state: &AppState, text: String, lang: Option<&str>) {
     state.sink.emit("live-update", &LiveUpdate { partial: text, lang: lang.map(|s| s.to_string()) });
 }
 
-fn handle_worker_events(
+/// Process TinyASR session events: collect/emit commits and update the live partial + draft preview.
+/// `on_commit` is called in sentence order for every non-empty committed sentence.
+fn dispatch_worker_events(
     state: &AppState,
     update_lang: Option<&str>,
     events: Vec<Event>,
-    commits: &mut Vec<Vec<Word>>,
     last_partial: &mut String,
     emit: bool,
+    on_commit: &mut dyn FnMut(Vec<Word>),
 ) {
     for ev in events {
         match ev {
             Event::Commit(words) => {
                 if !words.is_empty() {
-                    commits.push(words);
+                    on_commit(words);
                 }
                 if !last_partial.is_empty() {
                     last_partial.clear();
@@ -261,7 +277,8 @@ fn handle_worker_events(
                 all.extend(tail);
                 let now = words_to_text(&all).trim().to_string();
                 if now != *last_partial {
-                    state.preview.set_partial(&now);
+                    let draft = pipeline::preview_draft_source(&now);
+                    state.preview.set_partial(&draft);
                     *last_partial = now.clone();
                     emit_partial(state, now, update_lang);
                 }
@@ -271,7 +288,53 @@ fn handle_worker_events(
     }
 }
 
-/// Spawn a TinyASR streaming session for one utterance (owns the models Arc for the thread's lifetime).
+/// Emit newly committed sentences from an auto-language segment immediately (language is fixed
+/// once TinyLID chose it for the utterance; the post-stop finalize pass refines the full session).
+fn emit_new_commits(
+    state: &Arc<AppState>,
+    ctx: &StreamCommitCtx,
+    commits: &[Vec<Word>],
+    emitted_count: &mut usize,
+    utterance: &[f32],
+) -> bool {
+    if *emitted_count >= commits.len() {
+        return false;
+    }
+    let offset_s = ctx.offset_ms as f64 / 1000.0;
+    let mut any = false;
+    for words in &commits[*emitted_count..] {
+        let text = words_to_text(words).trim().to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let (s, e) = words_times(words);
+        let s = s.max(0.0) as f64;
+        let e = (e.max(s as f32)) as f64;
+        let start_ms = ((offset_s + s) * 1000.0).round() as u64;
+        let mut end_ms = ((offset_s + e) * 1000.0).round() as u64;
+        if end_ms <= start_ms {
+            end_ms = start_ms + 400;
+        }
+        let diarize_pcm = ctx.session_id.as_deref().and_then(|sid| {
+            pipeline::live_speaker_slice(state, sid, utterance, ctx.offset_ms, start_ms, end_ms)
+        });
+        pipeline::on_live_commit(
+            state,
+            text,
+            start_ms,
+            end_ms,
+            &ctx.job_src,
+            ctx.detected.as_deref(),
+            &ctx.tgt_code,
+            &ctx.voice,
+            diarize_pcm,
+        );
+        any = true;
+    }
+    *emitted_count = commits.len();
+    any
+}
+
 fn spawn_stream_worker(
     state: Arc<AppState>,
     models: Arc<Models>,
@@ -279,12 +342,13 @@ fn spawn_stream_worker(
     beam: usize,
     initial: Vec<f32>,
     update_lang: Option<String>,
+    immediate: Option<StreamCommitCtx>,
 ) -> Option<(Sender<StreamCmd>, Receiver<StreamResult>)> {
     let (cmd_tx, cmd_rx) = mpsc::channel::<StreamCmd>();
     let (res_tx, res_rx) = mpsc::sync_channel::<StreamResult>(1);
     let worker_lang = lang.clone();
     let spawned = std::thread::Builder::new().name("bamboo-live-stream".into()).spawn(move || {
-        let mut result = StreamResult { commits: Vec::new(), error: None };
+        let mut result = StreamResult { commits: Vec::new(), error: None, emitted_live: false };
         let mut session = match new_live_session(&models, &worker_lang, beam) {
             Ok(s) => s,
             Err(e) => {
@@ -293,20 +357,50 @@ fn spawn_stream_worker(
                 return;
             }
         };
+        let mut immediate = immediate;
+        if let Some(ctx) = &mut immediate {
+            if ctx.session_id.is_none() {
+                ctx.session_id = state.live_session_id.lock().unwrap().clone();
+            }
+        }
+        let mut utterance = initial.clone();
+        let mut emitted_count = 0usize;
         let mut last_partial = String::new();
         let evs = session.push(&initial);
-        handle_worker_events(&state, update_lang.as_deref(), evs, &mut result.commits, &mut last_partial, true);
+        dispatch_worker_events(state.as_ref(), update_lang.as_deref(), evs, &mut last_partial, true, &mut |w| {
+            result.commits.push(w)
+        });
+        if let Some(ctx) = &immediate {
+            if emit_new_commits(&state, ctx, &result.commits, &mut emitted_count, &utterance) {
+                result.emitted_live = true;
+            }
+        }
         loop {
             match cmd_rx.recv() {
                 Ok(StreamCmd::Audio(chunk)) => {
+                    utterance.extend_from_slice(&chunk);
                     let evs = session.push(&chunk);
-                    handle_worker_events(&state, update_lang.as_deref(), evs, &mut result.commits, &mut last_partial, true);
+                    dispatch_worker_events(state.as_ref(), update_lang.as_deref(), evs, &mut last_partial, true, &mut |w| {
+                        result.commits.push(w)
+                    });
+                    if let Some(ctx) = &immediate {
+                        if emit_new_commits(&state, ctx, &result.commits, &mut emitted_count, &utterance) {
+                            result.emitted_live = true;
+                        }
+                    }
                 }
                 Ok(StreamCmd::Finish) | Err(_) => break,
             }
         }
         let evs = session.finish();
-        handle_worker_events(&state, update_lang.as_deref(), evs, &mut result.commits, &mut last_partial, false);
+        dispatch_worker_events(state.as_ref(), update_lang.as_deref(), evs, &mut last_partial, false, &mut |w| {
+            result.commits.push(w)
+        });
+        if let Some(ctx) = &immediate {
+            if emit_new_commits(&state, ctx, &result.commits, &mut emitted_count, &utterance) {
+                result.emitted_live = true;
+            }
+        }
         let _ = res_tx.send(result);
     });
     match spawned {
@@ -315,14 +409,9 @@ fn spawn_stream_worker(
     }
 }
 
-enum AutoLiveMode {
-    Fixed { lang: String, src_code: String, pack: String },
-    Auto { candidates: Vec<(String, &'static str)> },
-}
-
 struct AutoLive {
     state: Arc<AppState>,
-    mode: AutoLiveMode,
+    candidates: Vec<(String, &'static str)>,
     tgt_code: String,
     voice: String,
     beam: usize,
@@ -336,23 +425,8 @@ struct AutoLive {
 }
 
 impl AutoLive {
-    fn is_auto(&self) -> bool {
-        matches!(self.mode, AutoLiveMode::Auto { .. })
-    }
-
-    fn candidates(&self) -> &[(String, &'static str)] {
-        match &self.mode {
-            AutoLiveMode::Auto { candidates } => candidates,
-            AutoLiveMode::Fixed { .. } => &[],
-        }
-    }
-
     fn detect(&self, audio: &[f32]) -> Option<(String, f32)> {
-        let cands = self.candidates();
-        if cands.is_empty() {
-            return None;
-        }
-        let names: Vec<&str> = cands.iter().map(|(l, _)| l.as_str()).collect();
+        let names: Vec<&str> = self.candidates.iter().map(|(l, _)| l.as_str()).collect();
         match self.state.asr.detect_language(audio, &names) {
             Ok(v) => v,
             Err(e) => {
@@ -363,16 +437,13 @@ impl AutoLive {
     }
 
     fn pack_for(&self, lang: &str) -> Option<String> {
-        match &self.mode {
-            AutoLiveMode::Fixed { pack, .. } => Some(pack.clone()),
-            AutoLiveMode::Auto { candidates } => candidates
-                .iter()
-                .find(|(l, _)| l == lang)
-                .map(|(_, p)| p.to_string()),
-        }
+        self.candidates
+            .iter()
+            .find(|(l, _)| l == lang)
+            .map(|(_, p)| p.to_string())
     }
 
-    fn start_stream(&self, seg: &mut AutoSeg, lang: String, pack: &str, update_lang: Option<String>, prob: f32) {
+    fn start_stream(&self, seg: &mut AutoSeg, lang: String, pack: &str, prob: f32) {
         let models = match self.state.asr.load_pack(pack) {
             Ok(m) => m,
             Err(e) => {
@@ -381,7 +452,24 @@ impl AutoLive {
             }
         };
         let initial = seg.buf.clone();
-        if let Some((tx, rx)) = spawn_stream_worker(self.state.clone(), models, lang.clone(), self.beam, initial, update_lang) {
+        let update_lang = Some(lang.clone());
+        let immediate = StreamCommitCtx {
+            session_id: None,
+            offset_ms: (seg.start_sample as u64 * 1000) / ASR_RATE as u64,
+            job_src: "auto".to_string(),
+            detected: Some(lang.clone()),
+            tgt_code: self.tgt_code.clone(),
+            voice: self.voice.clone(),
+        };
+        if let Some((tx, rx)) = spawn_stream_worker(
+            self.state.clone(),
+            models,
+            lang.clone(),
+            self.beam,
+            initial,
+            update_lang,
+            Some(immediate),
+        ) {
             seg.stream = Some(StreamHandle { tx, rx, lang, prob });
         }
     }
@@ -412,22 +500,15 @@ impl AutoLive {
             }
             if let Some(st) = &seg.stream {
                 let _ = st.tx.send(StreamCmd::Audio(chunk.to_vec()));
-            } else if self.is_auto() {
-                if seg.voiced >= STREAM_LID_AT && seg.voiced >= seg.next_lid_at {
-                    seg.next_lid_at = seg.voiced + LID_RETRY;
-                    if let Some((lang, prob)) = self.detect(&seg.buf) {
-                        if prob >= 0.45 || seg.voiced >= LID_FORCE_AT {
-                            if let Some(pack) = self.pack_for(&lang) {
-                                let update = if self.is_auto() { Some(lang.clone()) } else { None };
-                                self.start_stream(&mut seg, lang, &pack, update, prob);
-                            }
+            } else if seg.voiced >= STREAM_LID_AT && seg.voiced >= seg.next_lid_at {
+                seg.next_lid_at = seg.voiced + LID_RETRY;
+                if let Some((lang, prob)) = self.detect(&seg.buf) {
+                    if prob >= 0.45 || seg.voiced >= LID_FORCE_AT {
+                        if let Some(pack) = self.pack_for(&lang) {
+                            self.start_stream(&mut seg, lang.clone(), &pack, prob);
                         }
                     }
                 }
-            } else if let AutoLiveMode::Fixed { lang, pack, .. } = &self.mode {
-                let lang = lang.clone();
-                let pack = pack.clone();
-                self.start_stream(&mut seg, lang, &pack, None, 1.0);
             }
             if seg.quiet >= END_SILENCE || seg.buf.len() >= MAX_SEG {
                 self.finish_segment(seg);
@@ -442,12 +523,16 @@ impl AutoLive {
             let sid = self.state.live_session_id.lock().unwrap().clone().unwrap_or_default();
             crate::latency::log(
                 "live.segment_start",
-                &format!("sid={sid} at_ms={} pre_roll_ms={}", chunk_start * 1000 / ASR_RATE as u64, pre.len() as u64 * 1000 / ASR_RATE as u64),
+                &format!(
+                    "sid={sid} at_ms={} pre_roll_ms={}",
+                    chunk_start * 1000 / ASR_RATE as u64,
+                    pre.len() as u64 * 1000 / ASR_RATE as u64
+                ),
             );
             let mut buf = Vec::with_capacity(pre.len() + chunk.len());
             buf.extend_from_slice(&pre);
             buf.extend_from_slice(chunk);
-            let mut seg = AutoSeg {
+            let seg = AutoSeg {
                 buf,
                 start_sample,
                 voiced: chunk.len(),
@@ -455,11 +540,6 @@ impl AutoLive {
                 next_lid_at: STREAM_LID_AT,
                 stream: None,
             };
-            if let AutoLiveMode::Fixed { lang, pack, .. } = &self.mode {
-                let lang = lang.clone();
-                let pack = pack.clone();
-                self.start_stream(&mut seg, lang, &pack, None, 1.0);
-            }
             self.seg = Some(seg);
         } else {
             self.pre_roll.extend_from_slice(chunk);
@@ -494,8 +574,8 @@ impl AutoLive {
             if end_ms <= start_ms {
                 end_ms = start_ms + 400;
             }
-            let speaker = session_id
-                .and_then(|sid| pipeline::live_speaker_for(&self.state, sid, utterance, offset_ms, start_ms, end_ms));
+            let diarize_pcm = session_id
+                .and_then(|sid| pipeline::live_speaker_slice(&self.state, sid, utterance, offset_ms, start_ms, end_ms));
             any = true;
             pipeline::on_live_commit(
                 &self.state,
@@ -506,14 +586,13 @@ impl AutoLive {
                 detected,
                 &self.tgt_code,
                 &self.voice,
-                speaker,
+                diarize_pcm,
             );
         }
         any
     }
 
     fn finish_segment(&mut self, seg: AutoSeg) {
-        let t_finish = Instant::now();
         let finish_sid = self.state.live_session_id.lock().unwrap().clone().unwrap_or_default();
         crate::latency::log(
             "live.segment_finish",
@@ -555,20 +634,11 @@ impl AutoLive {
                 stream_commits.1
             ),
         );
-        let (chosen, job_src, detected): (Option<(String, f32)>, String, Option<String>) = match &self.mode {
-            AutoLiveMode::Fixed { lang, src_code, .. } => (Some((lang.clone(), 1.0)), src_code.clone(), None),
-            AutoLiveMode::Auto { .. } => {
-                let final_det = self.detect(&seg.buf);
-                let chosen = match (&final_det, &stream_result) {
-                    (Some((lang, prob)), _) => Some((lang.clone(), *prob)),
-                    (None, Some((lang, prob, _))) => Some((lang.clone(), *prob)),
-                    _ => None,
-                };
-                match chosen {
-                    Some((lang, prob)) => (Some((lang.clone(), prob)), "auto".to_string(), Some(lang)),
-                    None => (None, "auto".to_string(), None),
-                }
-            }
+        let final_det = self.detect(&seg.buf);
+        let chosen = match (&final_det, &stream_result) {
+            (Some((lang, prob)), _) => Some((lang.clone(), *prob)),
+            (None, Some((lang, prob, _))) => Some((lang.clone(), *prob)),
+            _ => None,
         };
         let Some((chosen_lang, _)) = chosen else {
             self.state.preview.on_commit("");
@@ -576,12 +646,17 @@ impl AutoLive {
             emit_partial(&self.state, String::new(), None);
             return;
         };
+        let job_src = "auto".to_string();
+        let detected = Some(chosen_lang.clone());
         let offset_s = seg.start_sample as f64 / ASR_RATE as f64;
         let offset_ms = (offset_s * 1000.0).round() as u64;
         let session_id = self.state.live_session_id.lock().unwrap().clone();
         let mut emitted = false;
         if let Some((stream_lang, _, Some(res))) = &stream_result {
-            if res.error.is_none() && stream_lang == &chosen_lang {
+            if res.emitted_live {
+                // Streaming commits were already emitted as TinyASR froze them.
+                emitted = true;
+            } else if res.error.is_none() && stream_lang == &chosen_lang {
                 emitted = self.emit_commits(
                     &res.commits,
                     &job_src,
@@ -611,8 +686,8 @@ impl AutoLive {
                             if end_ms <= start_ms {
                                 end_ms = start_ms + 400;
                             }
-                            let speaker = session_id.as_deref().and_then(|sid| {
-                                pipeline::live_speaker_for(&self.state, sid, &seg.buf, offset_ms, start_ms, end_ms)
+                            let diarize_pcm = session_id.as_deref().and_then(|sid| {
+                                pipeline::live_speaker_slice(&self.state, sid, &seg.buf, offset_ms, start_ms, end_ms)
                             });
                             pipeline::on_live_commit(
                                 &self.state,
@@ -623,7 +698,7 @@ impl AutoLive {
                                 detected.as_deref(),
                                 &self.tgt_code,
                                 &self.voice,
-                                speaker,
+                                diarize_pcm,
                             );
                         }
                     }
@@ -646,6 +721,144 @@ impl AutoLive {
     }
 }
 
+/// Rolling 16 kHz PCM window for online speaker diarization of fixed-language live sessions.
+/// Keeps up to 3 minutes of audio and drops the oldest minute at a time; `base_ms` tracks the
+/// absolute session time of `buf[0]`.
+struct RollingPcm {
+    buf: Vec<f32>,
+    base_ms: u64,
+}
+
+impl RollingPcm {
+    const KEEP_SAMPLES: usize = 180 * 16_000;
+    const DROP_SAMPLES: usize = 60 * 16_000;
+
+    fn new() -> Self {
+        Self { buf: Vec::new(), base_ms: 0 }
+    }
+
+    fn push(&mut self, pcm: &[f32]) {
+        self.buf.extend_from_slice(pcm);
+        while self.buf.len() > Self::KEEP_SAMPLES {
+            let n = Self::DROP_SAMPLES.min(self.buf.len());
+            self.buf.drain(..n);
+            self.base_ms += (n as u64 * 1000) / ASR_RATE as u64;
+        }
+    }
+
+    fn audio_ms(&self) -> u64 {
+        self.base_ms + (self.buf.len() as u64 * 1000) / ASR_RATE as u64
+    }
+}
+
+/// Emit one sentence committed by a fixed-language persistent TinyASR streaming session.
+fn emit_fixed_commit(
+    state: &Arc<AppState>,
+    session_id: &str,
+    src_code: &str,
+    tgt_code: &str,
+    voice: &str,
+    rolling: &RollingPcm,
+    words: &[Word],
+) {
+    let text = words_to_text(words).trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    let (s, e) = words_times(words);
+    let s = s.max(0.0) as f64;
+    let e = (e.max(s as f32)) as f64;
+    let start_ms = (s * 1000.0).round() as u64;
+    let mut end_ms = (e * 1000.0).round() as u64;
+    if end_ms <= start_ms {
+        end_ms = start_ms + 400;
+    }
+    let diarize_pcm = pipeline::live_speaker_slice(state, session_id, &rolling.buf, rolling.base_ms, start_ms, end_ms);
+    pipeline::on_live_commit(
+        state,
+        text,
+        start_ms,
+        end_ms,
+        src_code,
+        None,
+        tgt_code,
+        voice,
+        diarize_pcm,
+    );
+}
+
+/// Fixed source language: one persistent TinyASR streaming session for the whole listening session.
+/// TinyASR itself handles VAD, end-of-turn, sentence commits and open-text re-decodes with full
+/// left context; committed sentences are emitted as soon as TinyASR freezes them (no VAD segment
+/// wait, no artificial 20 s session restarts).
+fn run_fixed_live(
+    state: &Arc<AppState>,
+    session_id: &str,
+    pack: &str,
+    src_code: &str,
+    tgt_code: &str,
+    voice: &str,
+    beam: usize,
+    rx: mpsc::Receiver<LiveMsg>,
+) -> Result<(), String> {
+    let models = state.asr.load_pack(pack).map_err(|e| format!("{e:#}"))?;
+    let mut session = new_live_session(&models, src_code, beam).map_err(|e| format!("{e:#}"))?;
+    crate::latency::log(
+        "live.stream_ready",
+        &format!("sid={session_id} src={src_code} beam={beam}"),
+    );
+    let mut writer = write_session_writer(state, session_id);
+    let mut first_audio = true;
+    let mut rolling = RollingPcm::new();
+    let mut last_partial = String::new();
+    loop {
+        match rx.recv() {
+            Ok(LiveMsg::Audio(pcm)) => {
+                if first_audio {
+                    first_audio = false;
+                    crate::latency::log("live.audio_first", &format!("sid={session_id} samples={}", pcm.len()));
+                }
+                write_pcm(&mut writer, &pcm);
+                rolling.push(&pcm);
+                let evs = session.push(&pcm);
+                dispatch_worker_events(
+                    state.as_ref(),
+                    None,
+                    evs,
+                    &mut last_partial,
+                    true,
+                    &mut |words| {
+                        emit_fixed_commit(state, session_id, src_code, tgt_code, voice, &rolling, &words);
+                    },
+                );
+            }
+            Ok(LiveMsg::Stop) => {
+                crate::latency::log("live.audio_stop", &format!("sid={session_id} audio_ms={}", rolling.audio_ms()));
+                break;
+            }
+            Err(_) => break,
+        }
+    }
+    let evs = session.finish();
+    dispatch_worker_events(
+        state.as_ref(),
+        None,
+        evs,
+        &mut last_partial,
+        false,
+        &mut |words| {
+            emit_fixed_commit(state, session_id, src_code, tgt_code, voice, &rolling, &words);
+        },
+    );
+    state.preview.set_partial("");
+    pipeline::emit_preview_idle(state);
+    emit_partial(state, String::new(), None);
+    if let Some(w) = writer.take() {
+        let _ = w.finalize();
+    }
+    Ok(())
+}
+
 fn run_live_session(
     state: &Arc<AppState>,
     session_id: &str,
@@ -657,22 +870,18 @@ fn run_live_session(
     beam: usize,
     rx: mpsc::Receiver<LiveMsg>,
 ) -> Result<(), String> {
-    let mode = if auto {
-        let candidates = state.asr.candidates();
-        if candidates.is_empty() {
-            return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
-        }
-        AutoLiveMode::Auto { candidates }
-    } else {
-        // Load the fixed pack up front so the first utterance's streaming worker starts immediately.
-        state.asr.load_pack(pack).map_err(|e| format!("{e:#}"))?;
-        AutoLiveMode::Fixed { lang: src_code.to_string(), src_code: src_code.to_string(), pack: pack.to_string() }
-    };
+    if !auto {
+        return run_fixed_live(state, session_id, pack, src_code, tgt_code, voice, beam, rx);
+    }
+    let candidates = state.asr.candidates();
+    if candidates.is_empty() {
+        return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
+    }
     let vad_bytes = state.asr.vad_bytes().map_err(|e| format!("{e:#}"))?;
     let vad = Vad::from_onnx(&vad_bytes).map_err(|e| format!("Silero VAD: {e}"))?;
     let mut live = AutoLive {
         state: state.clone(),
-        mode,
+        candidates,
         tgt_code: tgt_code.to_string(),
         voice: voice.to_string(),
         beam,

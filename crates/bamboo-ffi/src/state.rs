@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::SyncSender;
+use std::sync::mpsc::{Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Bridge back to the host (Swift) for asynchronous events.
@@ -248,6 +248,27 @@ pub struct LiveDiarizerHook {
 unsafe impl Send for LiveDiarizerHook {}
 unsafe impl Sync for LiveDiarizerHook {}
 
+/// Completion state of the asynchronous live speaker assignment for one committed sentence.
+pub struct SpeakerSlotState {
+    pub done: bool,
+    pub speaker: Option<u32>,
+}
+
+/// Per-job slot signalled by the live diarization worker once the sentence's speaker is known.
+pub struct SpeakerSlot {
+    pub state: Mutex<SpeakerSlotState>,
+    pub cv: Condvar,
+}
+
+impl SpeakerSlot {
+    pub fn new() -> Self {
+        Self { state: Mutex::new(SpeakerSlotState { done: false, speaker: None }), cv: Condvar::new() }
+    }
+}
+
+/// Request for the ordered live-diarization worker: (job id, session id, sentence PCM).
+pub type LiveDiarizeRequest = (String, String, Vec<f32>);
+
 pub struct MtSlot {
     pub path: Option<PathBuf>,
     pub engine: Option<Arc<MtEngine>>,
@@ -288,6 +309,10 @@ pub struct AppState {
     pub diarizer: Mutex<Option<DiarizeHook>>,
     /// Optional host callback used live to assign a speaker to each committed sentence.
     pub live_diarizer: Mutex<Option<LiveDiarizerHook>>,
+    /// Ordered queue feeding the live-diarization worker (off the audio/ASR thread).
+    pub live_diarize_tx: Mutex<Option<Sender<LiveDiarizeRequest>>>,
+    /// Per-job completion slots awaited before speaking a live sentence with its speaker voice.
+    pub live_speaker_slots: Mutex<HashMap<String, Arc<SpeakerSlot>>>,
     save_lock: Mutex<()>,
     pub sink: EventSink,
 }
@@ -347,6 +372,8 @@ impl AppState {
             say_voices: Mutex::new(Vec::new()),
             diarizer: Mutex::new(None),
             live_diarizer: Mutex::new(None),
+            live_diarize_tx: Mutex::new(None),
+            live_speaker_slots: Mutex::new(HashMap::new()),
             save_lock: Mutex::new(()),
             sink,
         });

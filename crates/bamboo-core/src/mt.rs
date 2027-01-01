@@ -111,7 +111,7 @@ impl MtEngine {
         on_delta: &mut dyn FnMut(&str),
     ) -> Result<String> {
         let text = text.trim();
-        if text.is_empty() {
+        if text.is_empty() || cancel.load(Ordering::Relaxed) {
             return Ok(String::new());
         }
         let user_prompt = translation_prompt(text, target_en);
@@ -127,6 +127,9 @@ impl MtEngine {
             return Err(anyhow!("Văn bản quá dài để dịch trong một lượt ({} token). Hãy chia nhỏ.", tokens.len()));
         }
         let max_new = params.max_tokens.min(n_ctx - tokens.len() - 8);
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(String::new());
+        }
 
         let ctx_params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(n_ctx as u32))
@@ -141,6 +144,9 @@ impl MtEngine {
         let mut batch = LlamaBatch::new(512, 1);
         let last = tokens.len() - 1;
         for (i, chunk) in tokens.chunks(512).enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(String::new());
+            }
             batch.clear();
             for (j, &t) in chunk.iter().enumerate() {
                 let pos = i * 512 + j;
