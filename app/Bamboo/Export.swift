@@ -113,6 +113,45 @@ func buildSyncedDub(session: SessionGroup) -> SyncedDub? {
     var cues: [Cue] = []
     var prevEndMs = 0
 
+    // Finalized sessions are one full-session job: align each translated cue with its source cue.
+    if session.jobs.count == 1, let job = session.jobs.first, job.finalized == true {
+        let tcues = (job.tts_cues ?? []).sorted { $0.start_ms < $1.start_ms }
+        let scues = (job.source_cues ?? []).sorted { $0.start_ms < $1.start_ms }
+        guard !tcues.isEmpty, !scues.isEmpty else { return nil }
+        let firstSrc = scues.first!.start_ms
+        let lastSrc = max(scues.last!.end_ms, firstSrc + 1)
+        let totalTts = Double(max(tcues.last!.end_ms, 1))
+        for (i, c) in tcues.enumerated() {
+            let s = max(0, min(pcm.count, c.start_ms * sr / 1000))
+            let e = max(s, min(pcm.count, c.end_ms * sr / 1000))
+            guard e > s else { continue }
+            let audio = Array(pcm[s..<e])
+            let durMs = Int((Double(audio.count) * 1000.0 / Double(sr)).rounded())
+            let desired: Int
+            if tcues.count == scues.count {
+                desired = scues[i].start_ms
+            } else {
+                desired = firstSrc + Int(Double(c.start_ms) / totalTts * Double(lastSrc - firstSrc))
+            }
+            let startMs = max(desired, prevEndMs + gapMs)
+            let startSample = startMs * sr / 1000
+            let endSample = startSample + audio.count
+            if out.count < startSample {
+                out.append(contentsOf: [Float](repeating: 0, count: startSample - out.count))
+            }
+            if endSample > out.count {
+                out.append(contentsOf: [Float](repeating: 0, count: endSample - out.count))
+            }
+            for (j, v) in audio.enumerated() {
+                out[startSample + j] = v
+            }
+            cues.append(Cue(start_ms: startMs, end_ms: startMs + durMs, text: c.text))
+            prevEndMs = startMs + durMs
+        }
+        guard !cues.isEmpty else { return nil }
+        return SyncedDub(samples: out, sampleRate: sr, cues: cues)
+    }
+
     for job in session.jobs {
         let tcues = (job.tts_cues ?? []).sorted { $0.start_ms < $1.start_ms }
         guard let first = tcues.first, let last = tcues.last else { continue }

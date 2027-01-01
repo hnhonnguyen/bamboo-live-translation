@@ -264,6 +264,11 @@ enum L10n {
         "Xoá mục này": "Delete this item",
         "Chưa có lượt dịch nào — hãy bắt đầu ở bất kỳ bước nào bên dưới.": "No translations yet — start from any step below.",
         "Phiên nghe này chưa có câu nào.": "This listening session has no sentences yet.",
+        "Đang hoàn thiện…": "Finalizing…",
+        "Đang hoàn thiện bản dịch cuối…": "Finalizing the full-session translation…",
+        "Đã hoàn thiện bản dịch phiên": "Session translation finalized",
+        "Hoàn thiện phiên thất bại: {0}": "Session finalization failed: {0}",
+        "Phiên nghe chưa xử lý xong — hãy thử lại sau.": "The listening session is still processing — please try again shortly.",
         "Đang nghe — câu đầu tiên sẽ hiện ngay khi bạn ngắt hơi.": "Listening — the first sentence appears as soon as you pause.",
         "Chưa có gì — hãy nói vào mic, chọn âm thanh máy, thả tệp, hoặc gõ văn bản nguồn bên dưới.":
             "Nothing yet — speak into the mic, choose system audio, drop a file, or type source text below.",

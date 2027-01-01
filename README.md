@@ -33,6 +33,7 @@ Bamboo Live Translation là ứng dụng dịch trực tiếp **100% on-device**
 - **38 ngôn ngữ** với giọng đọc tự nhiên cho tiếng Việt và tiếng Anh.
 - **Tự động nhận diện ngôn ngữ** theo từng câu — thoải mái trộn nhiều thứ tiếng trong một cuộc hội thoại.
 - **Bản dịch hiện ngay khi đang nói**, không phải chờ nói xong.
+- **Hoàn thiện toàn phiên khi dừng** — app tự động chạy finalize trên toàn bộ audio đã ghi để nhận dạng và dịch lại trọn ngữ cảnh, rồi cập nhật lịch sử, audio lồng tiếng và phụ đề.
 - **Đọc thành tiếng liền mạch** theo hàng đợi, không cắt ngang câu đang đọc; thanh trượt tốc độ 0.25×–3× với các mốc snap 0.25×.
 - **Lịch sử theo phiên** — xem lại toàn bộ hội thoại và nghe lại bản lồng tiếng.
 - **Xuất audio và phụ đề SRT** — hỗ trợ cả bản realtime lẫn bản khớp mốc thời gian gốc (Sync SRT).

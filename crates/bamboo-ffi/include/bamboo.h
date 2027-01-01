@@ -7,7 +7,7 @@
  *
  * Events pushed through the callback have the shape {"event": "<name>", "payload": {...}}.
  * Event names: job-update, job-remove, history-cleared, settings, models-changed,
- *              download-progress, live-state, live-update.
+ *              download-progress, live-state, live-update, session-finalize.
  */
 #ifndef BAMBOO_H
 #define BAMBOO_H

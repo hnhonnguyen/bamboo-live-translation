@@ -207,6 +207,9 @@ pub struct Job {
     /// Total duration (ms) of the session TTS file at the time of the job's last update.
     #[serde(default)]
     pub session_audio_ms: Option<u64>,
+    /// True on the single job produced by the full-session finalize pass after a live session stops.
+    #[serde(default)]
+    pub finalized: bool,
 }
 
 pub fn now_ms() -> u64 {
@@ -370,8 +373,58 @@ impl AppState {
         Some(updated)
     }
 
+    /// True while at least one job belongs to this live listening session.
+    pub fn has_session(&self, session_id: &str) -> bool {
+        self.jobs
+            .lock()
+            .unwrap()
+            .values()
+            .any(|j| j.session_id.as_deref() == Some(session_id))
+    }
+
+    /// Replace every interim sentence job of a live session with one finalized full-session job.
+    /// Keeps the session's position in the history order and does not delete the source recording.
+    pub fn replace_session_jobs(&self, session_id: &str, final_job: Job) -> bool {
+        let mut removed: Vec<String> = Vec::new();
+        {
+            let mut jobs = self.jobs.lock().unwrap();
+            let mut order = self.order.lock().unwrap();
+            let old_ids: Vec<String> = order
+                .iter()
+                .filter(|id| jobs.get(*id).map(|j| j.session_id.as_deref() == Some(session_id)).unwrap_or(false))
+                .cloned()
+                .collect();
+            if old_ids.is_empty() {
+                return false;
+            }
+            let insert_at = order
+                .iter()
+                .position(|id| old_ids.contains(id))
+                .unwrap_or(0)
+                .min(order.len());
+            for id in &old_ids {
+                jobs.remove(id);
+                removed.push(id.clone());
+            }
+            order.retain(|id| !old_ids.contains(id));
+            let pos = insert_at.min(order.len());
+            jobs.insert(final_job.id.clone(), final_job.clone());
+            order.insert(pos, final_job.id.clone());
+        }
+        for id in removed {
+            self.sink.emit("job-remove", &id);
+        }
+        self.session_pcm.lock().unwrap().remove(session_id);
+        self.sink.emit("job-update", &final_job);
+        self.persist_history();
+        true
+    }
+
     /// Remove every sentence job that belongs to a live listening session.
     pub fn remove_session(&self, session_id: &str) {
+        if let Some(flag) = self.cancels.lock().unwrap().get(&format!("finalize:{session_id}")) {
+            flag.store(true, Ordering::Relaxed);
+        }
         let ids: Vec<String> = {
             let jobs = self.jobs.lock().unwrap();
             jobs.values()
@@ -414,6 +467,9 @@ impl AppState {
     }
 
     pub fn clear_history(&self) {
+        for flag in self.cancels.lock().unwrap().values() {
+            flag.store(true, Ordering::Relaxed);
+        }
         self.jobs.lock().unwrap().clear();
         self.order.lock().unwrap().clear();
         self.session_pcm.lock().unwrap().clear();

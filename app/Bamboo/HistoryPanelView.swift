@@ -234,6 +234,14 @@ struct SessionHistoryCard: View {
                             .padding(.vertical, 1.5)
                             .background(Palette.red.opacity(0.14))
                             .clipShape(Capsule())
+                        } else if group.finalizing {
+                            Text(L("Đang hoàn thiện…"))
+                                .font(uiFont(10.5, .semibold))
+                                .foregroundColor(Palette.amber)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Palette.amber.opacity(0.16))
+                                .clipShape(Capsule())
                         }
                     }
                     Text("\(model.langCodeLabel(group.srcLang)) → \(model.langCodeLabel(group.tgtLang)) · \(formatTimeOfDay(group.startedAt)) · \(L10n.sentenceCount(group.count))")
@@ -263,8 +271,8 @@ struct SessionHistoryCard: View {
 
             // Full transcript of the session — one sentence per line.
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(group.jobs) { job in
-                    Text(job.asr.text)
+                ForEach(Array(transcriptLines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
                         .font(serifFont(13.5))
                         .lineSpacing(2.5)
                         .foregroundColor(selected ? Palette.ink : Palette.ink2)
@@ -309,6 +317,14 @@ struct SessionHistoryCard: View {
         )
         .contentShape(Rectangle())
         .onHover { hovering.value = $0 }
+    }
+
+    private var transcriptLines: [String] {
+        if group.jobs.count == 1, let job = group.jobs.first, job.finalized == true,
+           let cues = job.source_cues, !cues.isEmpty {
+            return cues.sorted { $0.start_ms < $1.start_ms }.map { $0.text }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+        return group.jobs.map { $0.asr.text }
     }
 
     private var iconName: String {

@@ -46,6 +46,8 @@ final class AppModel: ObservableObject {
     @Published var liveStarting = false
     /// Id of the listening session currently running (all its sentences share this session id).
     @Published var liveSessionId: String?
+    /// Sessions whose post-stop full-audio finalize pass is still running.
+    @Published var finalizingSessions: Set<String> = []
     @Published var livePartial = ""
     /// Language detected for the in-progress auto-language utterance (nil in fixed-language mode).
     @Published var livePartialLang: String?
@@ -157,7 +159,8 @@ final class AppModel: ObservableObject {
                     tgtLang: first.tgt_lang,
                     voice: first.voice,
                     jobs: chronological,
-                    active: liveActive && sid == liveSessionId
+                    active: liveActive && sid == liveSessionId,
+                    finalizing: finalizingSessions.contains(sid)
                 )))
             } else {
                 out.append(.job(job))
@@ -410,6 +413,7 @@ final class AppModel: ObservableObject {
         case "history-cleared":
             jobs = []
             pinnedId = nil
+            finalizingSessions.removeAll()
             player.stop()
 
         case "settings":
@@ -492,6 +496,25 @@ final class AppModel: ObservableObject {
                 }
             }
 
+        case "session-finalize":
+            if let f = try? decoder.decode(FinalizeStateEvent.self, from: payload) {
+                switch f.state {
+                case "started":
+                    finalizingSessions.insert(f.session_id)
+                case "done":
+                    finalizingSessions.remove(f.session_id)
+                    if player.playingJobId == "session:\(f.session_id)" {
+                        player.stop()
+                    }
+                    toast(.success, L("Đã hoàn thiện bản dịch phiên"))
+                case "error":
+                    finalizingSessions.remove(f.session_id)
+                    toast(.error, L("Hoàn thiện phiên thất bại: {0}", L(f.error ?? "")))
+                default:
+                    finalizingSessions.remove(f.session_id)
+                }
+            }
+
         default:
             break
         }
@@ -501,7 +524,7 @@ final class AppModel: ObservableObject {
         // Live session TTS is streamed sentence by sentence into ONE growing WAV: enqueue each new cue as
         // soon as it is synthesized (the first sentence starts playing while later ones are still generated).
         if let sid = job.session_id {
-            guard settings.auto_speak, let path = job.session_audio_path,
+            guard settings.auto_speak, job.finalized != true, let path = job.session_audio_path,
                   FileManager.default.fileExists(atPath: path) else { return }
             let oldCount = old?.tts_cues?.count ?? 0
             let cues = job.tts_cues ?? []
@@ -740,6 +763,7 @@ final class AppModel: ObservableObject {
         }
         do {
             try core.deleteSession(sessionId)
+            finalizingSessions.remove(sessionId)
         } catch {
             toast(.error, error.localizedDescription)
         }
@@ -747,6 +771,7 @@ final class AppModel: ObservableObject {
 
     func clearHistory() {
         player.stop()
+        finalizingSessions.removeAll()
         do {
             try core.clearHistory()
         } catch {

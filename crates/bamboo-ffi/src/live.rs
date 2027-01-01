@@ -97,16 +97,21 @@ pub fn start(state: &Arc<AppState>, kind: &str, label: &str) -> Result<(), Strin
             .name("bamboo-live".into())
             .spawn(move || {
                 let result = run_live_session(&state2, &thread_sid, auto, &pack, &src_code, &tgt_code, &voice, beam, rx);
+                let session_done_turn = state2.live_seq.load(Ordering::SeqCst);
+                let should_finalize = result.is_ok();
                 state2.preview.end_session(preview_gen);
                 *state2.live_tx.lock().unwrap() = None;
                 *state2.live_session_id.lock().unwrap() = None;
                 state2.sink.emit("live-update", &LiveUpdate { partial: String::new(), lang: None });
                 pipeline::emit_preview_idle(&state2);
                 match result {
-                    Ok(()) => state2.sink.emit("live-state", &LiveState { active: false, error: None, session_id: Some(session_id) }),
-                    Err(e) => state2.sink.emit("live-state", &LiveState { active: false, error: Some(e), session_id: Some(session_id) }),
+                    Ok(()) => state2.sink.emit("live-state", &LiveState { active: false, error: None, session_id: Some(session_id.clone()) }),
+                    Err(e) => state2.sink.emit("live-state", &LiveState { active: false, error: Some(e), session_id: Some(session_id.clone()) }),
                 }
                 state2.live_active.store(false, Ordering::SeqCst);
+                if should_finalize {
+                    pipeline::spawn_finalize_session(state2.clone(), session_id, session_done_turn);
+                }
             });
         if let Err(e) = spawned {
             state.preview.end_session(preview_gen);

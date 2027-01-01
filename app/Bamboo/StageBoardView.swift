@@ -93,7 +93,8 @@ struct JobBarView: View {
                     tgtLang: group.tgtLang,
                     count: group.count,
                     deleteHelp: L("Xoá cả phiên này"),
-                    onDelete: { model.deleteSession(group.id) }
+                    onDelete: { model.deleteSession(group.id) },
+                    finalizing: group.finalizing
                 )
             case nil:
                 Text(L("Chưa có lượt dịch nào — hãy bắt đầu ở bất kỳ bước nào bên dưới."))
@@ -118,7 +119,8 @@ struct JobBarView: View {
         tgtLang: String,
         count: Int?,
         deleteHelp: String,
-        onDelete: (() -> Void)?
+        onDelete: (() -> Void)?,
+        finalizing: Bool = false
     ) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
@@ -155,6 +157,16 @@ struct JobBarView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
                     .background(Palette.red.opacity(0.14))
+                    .clipShape(Capsule())
+            }
+
+            if finalizing {
+                Text(L("Đang hoàn thiện…"))
+                    .font(uiFont(11, .semibold))
+                    .foregroundColor(Palette.amber)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Palette.amber.opacity(0.16))
                     .clipShape(Capsule())
             }
 
@@ -1047,6 +1059,16 @@ struct AudioPaneView: View {
                             Text(sessionEmptyText).placeholderStyle()
                         } else {
                             VStack(alignment: .leading, spacing: 8) {
+                                if session.finalizing {
+                                    HStack(spacing: 8) {
+                                        ProgressView().controlSize(.small).scaleEffect(0.75)
+                                        Text(L("Đang hoàn thiện bản dịch cuối…"))
+                                            .font(uiFont(12.5))
+                                            .foregroundColor(Palette.ink3)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                }
                                 if let path = session.ttsAudioPath, session.ttsAudioMs > 0, FileManager.default.fileExists(atPath: path) {
                                     SessionAudioPlayerView(session: session, path: path)
                                 }

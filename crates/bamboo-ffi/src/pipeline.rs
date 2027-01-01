@@ -880,6 +880,7 @@ fn make_job(state: &AppState, settings: &Settings, input_step: u8, source: &str,
         original_audio_path: None,
         session_audio_path: None,
         session_audio_ms: None,
+        finalized: false,
     }
 }
 
@@ -1105,6 +1106,303 @@ pub fn run_text_target(state: &Arc<AppState>, text: String) -> Result<String, St
     Ok(id)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Full-session finalize pass (runs after a live session stops)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Serialize)]
+struct SessionFinalizeEvent {
+    session_id: String,
+    /// "started" | "done" | "error" | "skipped"
+    state: &'static str,
+    error: Option<String>,
+}
+
+fn emit_finalize(state: &AppState, session_id: &str, status: &'static str, error: Option<String>) {
+    state.sink.emit(
+        "session-finalize",
+        &SessionFinalizeEvent { session_id: session_id.to_string(), state: status, error },
+    );
+}
+
+/// Spawn the full-audio finalize pass for a stopped live session. Non-blocking.
+pub fn spawn_finalize_session(state: Arc<AppState>, session_id: String, target_turn: u64) {
+    spawn_named("bamboo-finalize", move || {
+        finalize_live_session(state, &session_id, target_turn);
+    });
+}
+
+/// Wait until all live sentence jobs committed before `target_turn` have finished translating/speaking.
+fn wait_live_turn(state: &AppState, target_turn: u64, cancel: &AtomicBool, deadline: Instant) -> bool {
+    let mut turn = state.live_turn.lock().unwrap();
+    while *turn < target_turn {
+        if cancel.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            return false;
+        }
+        let (guard, _) = state
+            .live_turn_cv
+            .wait_timeout(turn, Duration::from_millis(100))
+            .unwrap();
+        turn = guard;
+    }
+    !cancel.load(Ordering::Relaxed)
+}
+
+/// Full-context transcription of the session recording (fixed language or VAD + per-utterance LID).
+fn final_transcribe(state: &Arc<AppState>, first: &Job, pcm: &[f32]) -> Result<(String, Vec<Cue>, Option<String>), String> {
+    let mut full = String::new();
+    let mut cues: Vec<Cue> = Vec::new();
+    if first.src_lang == "auto" {
+        if !state.paths.vad_gz().is_file() {
+            return Err("Chưa có Silero VAD (silero_vad.onnx.gz). Hãy tải trong mục Models.".into());
+        }
+        if !state.paths.lid_gz().is_file() {
+            return Err("Chưa có TinyLID (nhận diện ngôn ngữ nói). Hãy tải trong mục Models.".into());
+        }
+        if state.asr.candidates().is_empty() {
+            return Err("Chưa có gói nhận dạng TinyASR nào hỗ trợ ngôn ngữ dịch. Hãy tải trong mục Models.".into());
+        }
+        let segments = state.asr.transcribe_auto(pcm, |_| {}).map_err(err_str)?;
+        let mut langs: Vec<String> = Vec::new();
+        let mut prev_lang = String::new();
+        for seg in segments {
+            let text = seg.text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            if !full.is_empty() {
+                full.push(if seg.lang != prev_lang { '\n' } else { ' ' });
+            }
+            full.push_str(text);
+            prev_lang = seg.lang.clone();
+            if !langs.contains(&seg.lang) {
+                langs.push(seg.lang.clone());
+            }
+            let s = (seg.start.max(0.0) as f64 * 1000.0).round() as u64;
+            let mut e = (seg.end.max(seg.start) as f64 * 1000.0).round() as u64;
+            if e <= s {
+                e = s + 400;
+            }
+            cues.push(Cue { start_ms: s, end_ms: e, text: seg.text.clone() });
+        }
+        let detected = if langs.len() == 1 { Some(langs[0].clone()) } else { None };
+        Ok((full.trim().to_string(), cues, detected))
+    } else {
+        let src = find_lang(&first.src_lang).ok_or_else(|| "ngôn ngữ nguồn không hợp lệ".to_string())?;
+        let pack = src.asr_pack.ok_or_else(|| {
+            format!("TinyASR không có gói nhận dạng cho {} — hãy chọn ngôn ngữ khác hoặc nhập bằng văn bản.", src.native)
+        })?;
+        if !state.paths.asr_pack_installed(pack) {
+            return Err(format!("Chưa có gói nhận dạng TinyASR cho {} (pack {pack}). Hãy tải trong mục Models.", src.native));
+        }
+        let blocks = state.asr.transcribe(pack, &first.src_lang, pcm, |_| {}).map_err(err_str)?;
+        for b in blocks {
+            let text = b.text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            if !full.is_empty() {
+                full.push(' ');
+            }
+            full.push_str(text);
+            let s = (b.start.max(0.0) as f64 * 1000.0).round() as u64;
+            let mut e = (b.end.max(b.start) as f64 * 1000.0).round() as u64;
+            if e <= s {
+                e = s + 400;
+            }
+            cues.push(Cue { start_ms: s, end_ms: e, text: b.text.clone() });
+        }
+        Ok((full.trim().to_string(), cues, None))
+    }
+}
+
+/// Translate the full final transcript once (chunked ≤900 chars with paragraph/sentence boundaries).
+fn final_translate(
+    state: &Arc<AppState>,
+    text: &str,
+    tgt_code: &str,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let tgt = find_lang(tgt_code).ok_or_else(|| format!("Ngôn ngữ đích không hợp lệ: {tgt_code}"))?;
+    let model_path = mt_model_path(state)?;
+    let settings = state.settings_snapshot();
+    let mut params = MtParams::default();
+    params.temperature = settings.mt_temperature;
+    params.max_tokens = settings.max_new_tokens;
+    let _guard = FinalWaitGuard::new(state);
+    let mut slot = state.mt.lock().unwrap();
+    let engine = ensure_mt_loaded(&mut slot, &model_path)?;
+    let out = translate_long(&engine, text, tgt.en, params, cancel, &mut |_| {}).map_err(err_str)?;
+    drop(slot);
+    Ok(out.trim().to_string())
+}
+
+/// Synthesize the final translation sentence by sentence into one PCM buffer + timed cues.
+fn synthesize_final_session(
+    state: &Arc<AppState>,
+    text: &str,
+    tgt: &str,
+    voice: &str,
+) -> Result<(Vec<f32>, Vec<Cue>, u64, String, String), String> {
+    let sentences = split_sentences(text);
+    if sentences.is_empty() {
+        return Err("TTS không tạo ra âm thanh (văn bản có thể không đọc được)".into());
+    }
+    let mut combined: Vec<f32> = Vec::new();
+    let mut cues: Vec<Cue> = Vec::new();
+    let mut engine = "viettiny".to_string();
+    let mut voice_name = String::new();
+    for (i, sentence) in sentences.iter().enumerate() {
+        let (pcm, eng, vn) = synthesize_blocking(state, sentence, tgt, voice)?;
+        if i == 0 {
+            engine = eng.to_string();
+            voice_name = vn;
+        }
+        if !combined.is_empty() {
+            combined.extend(std::iter::repeat(0.0f32).take(TTS_GAP_SAMPLES));
+        }
+        let start_ms = ms_of_samples(combined.len());
+        combined.extend_from_slice(&pcm);
+        let end_ms = ms_of_samples(combined.len()).max(start_ms + 1);
+        cues.push(Cue { start_ms, end_ms, text: sentence.clone() });
+    }
+    let total_ms = ms_of_samples(combined.len());
+    Ok((combined, cues, total_ms, engine, voice_name))
+}
+
+fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u64) {
+    if !state.has_session(session_id) {
+        return;
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_key = format!("finalize:{session_id}");
+    state.cancels.lock().unwrap().insert(cancel_key.clone(), cancel.clone());
+    emit_finalize(&state, session_id, "started", None);
+
+    let outcome: Result<Option<Job>, String> = (|| {
+        let deadline = Instant::now() + Duration::from_secs(180);
+        if !wait_live_turn(&state, target_turn, &cancel, deadline) {
+            if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+                return Ok(None);
+            }
+            return Err("Phiên nghe chưa xử lý xong — hãy thử lại sau.".into());
+        }
+        if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+            return Ok(None);
+        }
+        let first = {
+            let jobs = state.jobs.lock().unwrap();
+            let mut session_jobs: Vec<Job> = jobs
+                .values()
+                .filter(|j| j.session_id.as_deref() == Some(session_id))
+                .cloned()
+                .collect();
+            session_jobs.sort_by_key(|j| j.created_at);
+            session_jobs.into_iter().next()
+        };
+        let Some(first) = first else { return Ok(None) };
+
+        let src_path = state.paths.audio_dir().join(format!("session-{session_id}-src.wav"));
+        if !src_path.is_file() {
+            return Err("Không có bản ghi gốc cho phiên này".into());
+        }
+        let pcm = load_pcm16k(&src_path).map_err(err_str)?;
+        if pcm.is_empty() {
+            return Err("Tệp âm thanh rỗng hoặc không giải mã được".into());
+        }
+
+        let (source_text, source_cues, detected) = final_transcribe(&state, &first, &pcm)?;
+        if source_text.trim().is_empty() {
+            return Err("Không nhận dạng được giọng nói trong tệp".into());
+        }
+        if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+            return Ok(None);
+        }
+
+        let translation = final_translate(&state, &source_text, &first.tgt_lang, &cancel)?;
+        if translation.trim().is_empty() {
+            return Err("Model không trả về bản dịch".into());
+        }
+        if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+            return Ok(None);
+        }
+
+        let settings = state.settings_snapshot();
+        let voice = if first.voice.is_empty() { settings.voice.clone() } else { first.voice.clone() };
+        let wav_path = state.paths.audio_dir().join(format!("session-{session_id}-tts.wav"));
+        let mut tts = TtsView::skipped();
+        let mut session_audio_path: Option<String> = None;
+        let mut session_audio_ms: Option<u64> = None;
+        let mut tts_cues: Vec<Cue> = Vec::new();
+        let mut final_pcm: Option<Vec<f32>> = None;
+        if settings.tts_enabled {
+            let (pcm_out, cues, total_ms, engine, voice_name) =
+                synthesize_final_session(&state, &translation, &first.tgt_lang, &voice)?;
+            final_pcm = Some(pcm_out);
+            tts_cues = cues;
+            tts = TtsView {
+                status: StepStatus::Done,
+                engine: Some(engine),
+                voice: Some(voice_name),
+                duration_ms: total_ms,
+                error: None,
+            };
+            session_audio_path = Some(wav_path.display().to_string());
+            session_audio_ms = Some(total_ms);
+        }
+        if cancel.load(Ordering::Relaxed) || !state.has_session(session_id) {
+            return Ok(None);
+        }
+        if let Some(pcm_out) = final_pcm.as_ref() {
+            write_wav(&wav_path, pcm_out, TTS_RATE).map_err(err_str)?;
+        } else {
+            let _ = std::fs::remove_file(&wav_path);
+        }
+
+        let job = Job {
+            id: state.next_id(),
+            created_at: first.created_at,
+            input_step: 1,
+            source: first.source.clone(),
+            source_label: first.source_label.clone(),
+            src_lang: first.src_lang.clone(),
+            detected_lang: detected,
+            tgt_lang: first.tgt_lang.clone(),
+            voice,
+            asr: StepView::done(source_text),
+            mt: StepView::done(translation),
+            tts,
+            live: true,
+            audio_path: None,
+            session_id: Some(session_id.to_string()),
+            source_cues,
+            tts_cues,
+            original_audio_path: Some(src_path.display().to_string()),
+            session_audio_path,
+            session_audio_ms,
+            finalized: true,
+        };
+        Ok(Some(job))
+    })();
+
+    state.cancels.lock().unwrap().remove(&cancel_key);
+    match outcome {
+        Ok(Some(job)) => {
+            let wrote_tts = job.tts.status == StepStatus::Done;
+            if state.replace_session_jobs(session_id, job) {
+                emit_finalize(&state, session_id, "done", None);
+            } else {
+                if wrote_tts {
+                    let _ = std::fs::remove_file(state.paths.audio_dir().join(format!("session-{session_id}-tts.wav")));
+                }
+                emit_finalize(&state, session_id, "skipped", None);
+            }
+        }
+        Ok(None) => emit_finalize(&state, session_id, "skipped", None),
+        Err(e) => emit_finalize(&state, session_id, "error", Some(e)),
+    }
+}
+
 /// Called by the live capture thread whenever TinyASR commits a final sentence.
 /// `detected_lang` is Some when the session's input language is automatic ("auto").
 pub fn on_live_commit(
@@ -1150,6 +1448,7 @@ pub fn on_live_commit(
         original_audio_path,
         session_audio_path: None,
         session_audio_ms: None,
+        finalized: false,
     };
     let id = job.id.clone();
     state.insert_job(job);

@@ -74,6 +74,8 @@ struct Job: Codable, Identifiable, Equatable {
     var session_audio_path: String?
     /// Total duration of that session TTS file at this job's last update.
     var session_audio_ms: UInt64?
+    /// True on the single full-session job produced by the finalize pass.
+    var finalized: Bool?
 }
 
 struct Lang: Codable, Identifiable, Hashable {
@@ -217,6 +219,13 @@ struct PreviewEvent: Codable {
     var error: String?
 }
 
+struct FinalizeStateEvent: Codable {
+    var session_id: String
+    /// "started" | "done" | "error" | "skipped"
+    var state: String
+    var error: String?
+}
+
 struct APIResult<T: Decodable>: Decodable {
     var ok: Bool
     var data: T?
@@ -266,8 +275,11 @@ struct SessionGroup: Identifiable, Equatable {
     let jobs: [Job]
     /// True while this session is the live one still listening.
     let active: Bool
+    /// True while the post-session full-audio finalize pass is running.
+    let finalizing: Bool
 
-    var count: Int { jobs.count }
+    var count: Int { max(jobs.count, sourceCues.count) }
+    var finalized: Bool { jobs.contains { $0.finalized == true } }
 
     /// Original audio of the whole session (16 kHz WAV recorded while listening).
     var sourceAudioPath: String? { jobs.compactMap { $0.original_audio_path }.last }

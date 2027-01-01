@@ -33,6 +33,7 @@ Bamboo Live Translation is a **100% on-device** live translation app for Apple S
 - **38 languages**, with natural voices for Vietnamese and English.
 - **Automatic language detection** per sentence — mix multiple languages in one conversation.
 - **Translations appear while you speak**, without waiting for the sentence to finish.
+- **Full-session finalize on stop** — the app automatically re-runs recognition and translation with full context over the recorded audio, then updates history, dubbed audio, and subtitles.
 - **Seamless speech playback** with a queue that never cuts off the current sentence; a snap-to-step speed slider from 0.25× to 3×.
 - **Per-session history** — review the full conversation and replay the dubbed audio.
 - **Audio and SRT export** — both realtime and source-timestamp-aligned (Sync SRT).
