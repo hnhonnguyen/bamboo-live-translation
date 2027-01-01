@@ -651,6 +651,35 @@ final class AppModel: ObservableObject {
         update { $0.voice = voice }
     }
 
+    /// Effective VietTiny voice for speaker 1/2, accounting for defaults when no override is chosen.
+    func effectiveSpeakerVoice(_ speaker: Int) -> String {
+        let base = settings.voice
+        if speaker == 1 {
+            let chosen = settings.speaker_1_voice
+            return voices.contains(where: { $0.id == chosen }) ? chosen : base
+        }
+        if speaker == 2 {
+            let chosen = settings.speaker_2_voice
+            if voices.contains(where: { $0.id == chosen }) { return chosen }
+            guard let baseVoice = voice(base) else { return base }
+            let targetGender = baseVoice.gender == "Nữ" ? "Nam" : "Nữ"
+            if let alt = voices.first(where: { $0.id != baseVoice.id && $0.gender == targetGender && $0.id != "adam_bua" }) {
+                return alt.id
+            }
+            if let alt = voices.first(where: { $0.id != baseVoice.id && $0.gender == targetGender }) {
+                return alt.id
+            }
+            return base
+        }
+        return base
+    }
+
+    func setSpeakerVoice(_ speaker: Int, _ voiceId: String) {
+        update { s in
+            if speaker == 1 { s.speaker_1_voice = voiceId } else if speaker == 2 { s.speaker_2_voice = voiceId }
+        }
+    }
+
     func selectMtModel(_ filename: String) {
         update { $0.mt_model = filename }
     }

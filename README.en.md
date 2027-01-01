@@ -34,7 +34,7 @@ Bamboo Live Translation is a **100% on-device** live translation app for Apple S
 - **Automatic language detection** per sentence — mix multiple languages in one conversation.
 - **Translations appear while you speak**, without waiting for the sentence to finish.
 - **Full-session finalize on stop** — the app automatically re-runs recognition and translation with full context over the recorded audio, **re-splits sentences** from the final content, then updates history, dubbed audio, and subtitles; every sentence shows an SRT-style timestamp on the UI.
-- **Speaker labeling in conversations** — when a session is finalized, an on-device CoreML model labels each sentence Speaker 1/2/3…, shows a colored badge next to its timestamp and in history, prefixes speaker names in exported SRT, and can optionally dub each speaker with a different voice.
+- **Speaker labeling in conversations** — when a session is finalized, an on-device CoreML model separates up to 2 speakers (Speaker 1/2) per sentence, shows a colored badge next to its timestamp and in history, prefixes speaker names in exported SRT, and lets you choose a separate voice for each speaker in Settings.
 - **Seamless speech playback** with a queue that never cuts off the current sentence; a snap-to-step speed slider from 0.25× to 3×.
 - **Per-session history** — review the full conversation and replay the dubbed audio.
 - **Audio and SRT export** — SRT subtitles always use the original audio timestamps; supports both realtime and source-timestamp-aligned (Sync SRT) modes; finalized session TTS is exported aligned to the original audio timeline; translated sentences longer than their original slot are sped up pitch-preservingly (up to 3×) to keep sync.

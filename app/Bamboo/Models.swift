@@ -179,6 +179,10 @@ struct Settings: Codable, Equatable {
     var ui_language: String
     /// Use a different TTS voice per speaker in finalized multi-speaker sessions.
     var tts_multi_voice: Bool = true
+    /// Explicit VietTiny voice for Speaker 1 ("" → use `voice`).
+    var speaker_1_voice: String = ""
+    /// Explicit VietTiny voice for Speaker 2 ("" → auto alternative).
+    var speaker_2_voice: String = ""
 
     static let `default` = Settings(
         source_lang: "vi",
@@ -193,7 +197,9 @@ struct Settings: Codable, Equatable {
         tts_speed: 1.0,
         theme: "light",
         ui_language: "vi",
-        tts_multi_voice: true
+        tts_multi_voice: true,
+        speaker_1_voice: "",
+        speaker_2_voice: ""
     )
 }
 

@@ -61,6 +61,10 @@ pub struct Settings {
     pub ui_language: String,
     /// Use a different TTS voice per speaker in finalized multi-speaker sessions.
     pub tts_multi_voice: bool,
+    /// Explicit VietTiny voice id for Speaker 1 in finalized sessions ("" → use `voice`).
+    pub speaker_1_voice: String,
+    /// Explicit VietTiny voice id for Speaker 2 in finalized sessions ("" → auto alternative).
+    pub speaker_2_voice: String,
 }
 
 impl Default for Settings {
@@ -79,6 +83,8 @@ impl Default for Settings {
             theme: "light".into(),
             ui_language: "vi".into(),
             tts_multi_voice: true,
+            speaker_1_voice: String::new(),
+            speaker_2_voice: String::new(),
         }
     }
 }
@@ -578,6 +584,12 @@ pub fn sane_settings(mut s: Settings) -> Settings {
     }
     if bamboo_core::langs::viet_voice(&s.voice).is_none() {
         s.voice = "hai_dang".into();
+    }
+    if !s.speaker_1_voice.is_empty() && bamboo_core::langs::viet_voice(&s.speaker_1_voice).is_none() {
+        s.speaker_1_voice.clear();
+    }
+    if !s.speaker_2_voice.is_empty() && bamboo_core::langs::viet_voice(&s.speaker_2_voice).is_none() {
+        s.speaker_2_voice.clear();
     }
     s.live_beam = s.live_beam.clamp(1, 8);
     s.mt_temperature = s.mt_temperature.clamp(0.0, 1.5);

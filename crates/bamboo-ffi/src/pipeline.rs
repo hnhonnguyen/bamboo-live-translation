@@ -164,14 +164,27 @@ impl PreviewHub {
     }
 
     /// New partial transcript for the current utterance (empty clears the draft).
+    /// Cancels an in-flight draft translation whose source no longer matches, so the latest
+    /// partial starts translating immediately instead of waiting behind stale work.
     pub fn set_partial(&self, text: &str) {
         let text = text.trim().to_string();
+        let norm = norm_match_text(&text);
         let mut inner = self.inner.lock().unwrap();
         if text.is_empty() {
             inner.partial.clear();
             inner.last_attempt_norm.clear();
+            if let Some(f) = &inner.in_flight {
+                if !f.cancel.load(Ordering::Relaxed) {
+                    f.cancel.store(true, Ordering::Relaxed);
+                }
+            }
         } else {
             inner.partial = text;
+            if let Some(f) = &inner.in_flight {
+                if !f.cancel.load(Ordering::Relaxed) && f.norm != norm {
+                    f.cancel.store(true, Ordering::Relaxed);
+                }
+            }
         }
         self.cv.notify_all();
     }
@@ -286,14 +299,25 @@ fn translate_preview_text(state: &Arc<AppState>, source: &str, target_code: &str
     // Shares the one llama.cpp context with final translations (guarded by the final-waiter counter).
     let mut slot = state.mt.lock().unwrap();
     let engine = ensure_mt_loaded(&mut slot, &model_path)?;
+    let mut last_emit = Instant::now() - Duration::from_millis(120);
     let mut on_delta = |d: &str| {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let mut inner = state.preview.inner.lock().unwrap();
-        if let Some(f) = inner.in_flight.as_mut() {
-            if !f.cancel.load(Ordering::Relaxed) {
-                f.text.push_str(d);
+        let snapshot = {
+            let mut inner = state.preview.inner.lock().unwrap();
+            match inner.in_flight.as_mut() {
+                Some(f) if !f.cancel.load(Ordering::Relaxed) => {
+                    f.text.push_str(d);
+                    Some(f.text.clone())
+                }
+                _ => None,
+            }
+        };
+        if let Some(text) = snapshot {
+            if last_emit.elapsed() >= Duration::from_millis(70) && !text.trim().is_empty() {
+                last_emit = Instant::now();
+                emit_preview(state, source, text.trim(), "running", None);
             }
         }
     };
@@ -346,10 +370,10 @@ fn preview_worker(state: Arc<AppState>, gen: u64) {
             (f.norm.clone(), f.target.clone(), f.cancel.clone())
         };
         let result = translate_preview_text(&state, &source, &target, &cancel);
-        let was_cancelled = cancel.load(Ordering::Relaxed);
         let mut final_view: Option<(String, String, &'static str, Option<String>)> = None;
         {
             let mut inner = state.preview.inner.lock().unwrap();
+            let was_cancelled = cancel.load(Ordering::Relaxed);
             let inflight_text = inner.in_flight.take().map(|f| f.text).unwrap_or_default();
             inner.last_attempt_norm = norm.clone();
             if !was_cancelled && inner.open && inner.session_gen == gen {
@@ -581,7 +605,7 @@ fn synthesize_blocking(
     text: &str,
     tgt_lang: &str,
     voice: &str,
-    speaker_index: usize,
+    say_voice_index: usize,
 ) -> Result<(Vec<f32>, &'static str, String), String> {
     let l = find_lang(tgt_lang).ok_or_else(|| format!("ngôn ngữ đích không hợp lệ: {tgt_lang}"))?;
     match l.tts {
@@ -589,7 +613,7 @@ fn synthesize_blocking(
             if !state.paths.tts_ready() {
                 return Err("Chưa có VietTiny-TTS. Hãy tải trong mục Models.".into());
             }
-            let v_id = speaker_voice(voice, speaker_index);
+            let v_id = voice;
             let rx = state.tts.stream(text, v_id).map_err(err_str)?;
             let mut pcm: Vec<f32> = Vec::new();
             loop {
@@ -608,7 +632,7 @@ fn synthesize_blocking(
         }
         TtsBackend::System => {
             let voices = state.say_voices();
-            let name = pick_say_voice_nth(tgt_lang, &voices, speaker_index)
+            let name = pick_say_voice_nth(tgt_lang, &voices, say_voice_index)
                 .ok_or_else(|| format!("macOS chưa cài giọng đọc cho {}", l.native))?;
             let pcm = say_synthesize(text, &name).map_err(err_str)?;
             if pcm.is_empty() {
@@ -1298,6 +1322,31 @@ struct FinalGroup {
     tts_voice: Option<String>,
 }
 
+/// Resolve the explicit VietTiny voice for a speaker in a finalized session.
+/// `multi` is false for single-speaker sessions or when per-speaker voices are disabled.
+fn resolved_speaker_voice(base: &str, speaker: Option<u32>, multi: bool, settings: &Settings) -> String {
+    if !multi {
+        return base.to_string();
+    }
+    match speaker.unwrap_or(1) {
+        1 => {
+            if viet_voice(&settings.speaker_1_voice).is_some() {
+                settings.speaker_1_voice.clone()
+            } else {
+                base.to_string()
+            }
+        }
+        2 => {
+            if viet_voice(&settings.speaker_2_voice).is_some() {
+                settings.speaker_2_voice.clone()
+            } else {
+                speaker_voice(base, 1).to_string()
+            }
+        }
+        n => speaker_voice(base, n.saturating_sub(1) as usize).to_string(),
+    }
+}
+
 /// Normalize positive weights into contiguous [0,1] windows.
 fn normalized_windows(weights: &[u64]) -> Vec<(f64, f64)> {
     let clean: Vec<u64> = weights.iter().map(|&w| w.max(1)).collect();
@@ -1492,6 +1541,7 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
         let mut session_audio_path: Option<String> = None;
         let mut session_audio_ms: Option<u64> = None;
 
+        let is_viettiny = find_lang(&first.tgt_lang).map(|l| l.tts == TtsBackend::VietTiny).unwrap_or(false);
         if settings.tts_enabled {
             let mut combined: Vec<f32> = Vec::new();
             for group in groups.iter_mut() {
@@ -1500,14 +1550,26 @@ fn finalize_live_session(state: Arc<AppState>, session_id: &str, target_turn: u6
                 } else {
                     0
                 };
-                let (pcm_out, engine, voice_name) =
-                    match synthesize_blocking(&state, &group.mt_text, &first.tgt_lang, &base_voice, sidx) {
-                        Ok(v) => v,
-                        // Missing alternate voice file → fall back to the base voice rather than failing.
-                        Err(e) if sidx > 0 => synthesize_blocking(&state, &group.mt_text, &first.tgt_lang, &base_voice, 0)
-                            .map_err(|_| e)?,
-                        Err(e) => return Err(e),
-                    };
+                let chosen_voice = if is_viettiny {
+                    resolved_speaker_voice(&base_voice, group.speaker, multi_voice, &settings)
+                } else {
+                    base_voice.clone()
+                };
+                let say_index = if multi_voice && !is_viettiny { sidx } else { 0 };
+                let (pcm_out, engine, voice_name) = match synthesize_blocking(
+                    &state,
+                    &group.mt_text,
+                    &first.tgt_lang,
+                    &chosen_voice,
+                    say_index,
+                ) {
+                    Ok(v) => v,
+                    // Missing alternate voice file → fall back to the base voice rather than failing.
+                    Err(e) if chosen_voice != base_voice || say_index > 0 => {
+                        synthesize_blocking(&state, &group.mt_text, &first.tgt_lang, &base_voice, 0).map_err(|_| e)?
+                    }
+                    Err(e) => return Err(e),
+                };
                 if tts_engine.is_none() {
                     tts_engine = Some(engine.to_string());
                 }
@@ -1677,5 +1739,24 @@ mod tests {
         );
         assert_eq!(norm_match_text("你好，世界！"), norm_match_text("你好世界"));
         assert_ne!(norm_match_text("Hello"), norm_match_text("Goodbye"));
+    }
+
+    #[test]
+    fn speaker_voice_selection_respects_overrides() {
+        let s = Settings {
+            voice: "hai_dang".into(),
+            speaker_1_voice: "truc_ly".into(),
+            speaker_2_voice: "minh_duc".into(),
+            ..Default::default()
+        };
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(1), true, &s), "truc_ly");
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(2), true, &s), "minh_duc");
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(1), false, &s), "hai_dang");
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(2), false, &s), "hai_dang");
+        let empty = Settings { voice: "hai_dang".into(), ..Default::default() };
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(1), true, &empty), "hai_dang");
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(2), true, &empty), "truc_ly");
+        let bad = Settings { speaker_1_voice: "bad".into(), ..Default::default() };
+        assert_eq!(resolved_speaker_voice("hai_dang", Some(1), true, &bad), "hai_dang");
     }
 }

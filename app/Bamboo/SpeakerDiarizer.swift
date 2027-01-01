@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Uses the bundled WeSpeaker V2 CoreML model (pyannote / WeSpeaker, CC-BY-4.0, converted by
 /// Fluid Inference) to compute one 256-d speaker embedding per ASR sentence, then clusters the
-/// sentences with average-linkage agglomerative clustering. No network access is used.
+/// sentences with average-linkage agglomerative clustering into at most 2 speakers. No network access is used.
 final class SpeakerDiarizer {
     static let shared = SpeakerDiarizer()
 
@@ -20,7 +20,7 @@ final class SpeakerDiarizer {
     private let embeddingDim = 256
     /// Cosine-similarity threshold for merging two sentences into the same speaker cluster.
     private let mergeThreshold: Float = 0.55
-    private let maxSpeakers = 8
+    private let maxSpeakers = 2
 
     private struct CueReq: Decodable {
         let start_ms: Int
