@@ -131,6 +131,7 @@ App bundle được link **tĩnh** (`libbamboo_ffi.a`), không phụ thuộc th�
 
 | Phím tắt | Thao tác |
 |---|---|
+| `⌘⇧N` | Tạo phiên mới |
 | `⌘⇧M` | Bắt đầu / dừng phiên nghe |
 | `⌘O` | Chọn tệp âm thanh |
 | `⌘⇧H` | Hiện / ẩn Lịch sử |

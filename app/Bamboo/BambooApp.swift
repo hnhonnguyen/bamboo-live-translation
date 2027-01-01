@@ -48,6 +48,12 @@ struct BambooApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
             CommandMenu(L("Dịch")) {
+                Button(L("Phiên mới")) {
+                    model.newSession()
+                }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(model.liveActive || model.liveStarting)
+
                 Button(model.liveActive ? L("Dừng mic") : L("Bắt đầu dịch trực tiếp")) {
                     model.toggleLive()
                 }

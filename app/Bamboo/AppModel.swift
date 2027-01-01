@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published var jobs: [Job] = []
     /// When nil the newest job is shown in the pipeline board.
     @Published var pinnedId: String?
+    /// True after tapping "+" (new session): the stage shows a fresh empty session until the user starts listening or submits input.
+    @Published var newSessionDraft = false
     @Published var liveActive = false
     @Published var liveStarting = false
     /// Id of the listening session currently running (all its sentences share this session id).
@@ -174,6 +176,7 @@ final class AppModel: ObservableObject {
 
     /// Currently displayed entry: the pinned one, otherwise the newest.
     var activeEntry: HistoryEntry? {
+        if newSessionDraft { return nil }
         let entries = historyEntries
         if let pinnedId, let pinned = entries.first(where: { $0.id == pinnedId }) {
             return pinned
@@ -637,9 +640,23 @@ final class AppModel: ObservableObject {
 
     // MARK: - Live mic
 
+    /// Start a fresh empty session on the stage without touching history.
+    func newSession() {
+        guard !liveActive, !liveStarting else { return }
+        player.stop()
+        pinnedId = nil
+        newSessionDraft = true
+        livePartial = ""
+        livePartialLang = nil
+        livePartialTranslation = ""
+        systemAudioHint = nil
+        resetLevel()
+    }
+
     func startLive() {
         guard !liveActive, !liveStarting else { return }
         pinnedId = nil
+        newSessionDraft = false
         liveStarting = true
         let source = inputSource
         systemAudioHint = nil
@@ -695,6 +712,7 @@ final class AppModel: ObservableObject {
 
     func submitFile(_ path: String) {
         pinnedId = nil
+        newSessionDraft = false
         do {
             _ = try core.transcribeFile(path)
         } catch {
@@ -726,6 +744,7 @@ final class AppModel: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         pinnedId = nil
+        newSessionDraft = false
         do {
             _ = try core.runTextSource(trimmed)
         } catch {
@@ -737,6 +756,7 @@ final class AppModel: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         pinnedId = nil
+        newSessionDraft = false
         do {
             _ = try core.runTextTarget(trimmed)
         } catch {

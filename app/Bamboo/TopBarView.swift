@@ -88,8 +88,24 @@ struct TopBarView: View {
     }
 
     private var actions: some View {
-        LiquidGlassGroup(spacing: 8) {
-            HStack(spacing: 8) {
+        LiquidGlassGroup(spacing: 6) {
+            HStack(spacing: 6) {
+                Button {
+                    model.newSession()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Palette.ink2)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassRounded(radius: 17, interactive: true)
+                }
+                .buttonStyle(PressableStyle())
+                .disabled(model.liveActive || model.liveStarting)
+                .opacity(model.liveActive || model.liveStarting ? 0.45 : 1)
+                .help(model.liveActive || model.liveStarting
+                      ? L("Dừng phiên hiện tại trước khi tạo phiên mới")
+                      : L("Phiên mới (⌘⇧N)"))
+
                 Button {
                     model.toggleHistory()
                 } label: {
@@ -105,7 +121,7 @@ struct TopBarView: View {
                             .background(Palette.neutralFill, in: Capsule())
                     }
                     .foregroundColor(model.showHistory ? Palette.greenDeep : Palette.ink2)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .liquidGlassCapsule(tint: model.showHistory ? Palette.green.opacity(0.20) : nil, interactive: true)
                     .fixedSize(horizontal: true, vertical: false)
@@ -125,7 +141,7 @@ struct TopBarView: View {
                             .foregroundColor(model.coreReady ? Palette.green : Palette.amber)
                             .lineLimit(1)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .liquidGlassCapsule(tint: model.coreReady ? Palette.green.opacity(0.16) : Palette.amber.opacity(0.20), interactive: true)
                 }
@@ -141,7 +157,7 @@ struct TopBarView: View {
                         Text("Models").font(uiFont(13, .semibold))
                     }
                     .foregroundColor(Palette.ink2)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .liquidGlassCapsule(interactive: true)
                 }
@@ -194,7 +210,7 @@ struct LangPicker: View {
                         .foregroundColor(Palette.ink3)
                 }
             }
-            .frame(width: 150, alignment: .leading)
+            .frame(width: 138, alignment: .leading)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .contentShape(Rectangle())

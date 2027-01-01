@@ -78,6 +78,7 @@ struct HistoryPanelView: View {
                             }
                         }
                         .onTapGesture {
+                            model.newSessionDraft = false
                             model.pinnedId = entry.id
                         }
                     }

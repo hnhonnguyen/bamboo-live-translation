@@ -8,7 +8,7 @@ struct StageBoardView: View {
     var body: some View {
         // While a new live session has not committed its first sentence yet, the board shows a fresh
         // "listening" state (live draft row) instead of the previous history entry.
-        let draftOnly = model.liveActive && !model.currentLiveSessionHasJobs
+        let draftOnly = (model.liveActive && !model.currentLiveSessionHasJobs) || model.newSessionDraft
         let entry: HistoryEntry? = draftOnly ? nil : model.activeEntry
         VStack(spacing: 10) {
             JobBarView(entry: entry, draftOnly: draftOnly)
@@ -58,11 +58,12 @@ struct JobBarView: View {
     var body: some View {
         Group {
             if draftOnly {
+                let liveDraft = model.liveActive
                 bar(
                     source: model.inputSourceKind,
-                    label: model.inputSourceJobLabel,
+                    label: liveDraft ? model.inputSourceJobLabel : L("Phiên mới"),
                     time: UInt64(Date().timeIntervalSince1970 * 1000),
-                    live: true,
+                    live: liveDraft,
                     srcLang: model.settings.source_lang,
                     tgtLang: model.settings.target_lang,
                     count: nil,
@@ -241,7 +242,7 @@ struct DialoguePaneView: View {
 
     /// Show the live "in-progress utterance" row at the bottom while listening.
     private var showDraft: Bool {
-        if draftOnly { return true }
+        if draftOnly { return model.liveActive }
         if let session { return session.active }
         return model.liveActive && !model.currentLiveSessionHasJobs
     }
@@ -255,7 +256,7 @@ struct DialoguePaneView: View {
     private var copyTranslation: String { rows.map { $0.mt.text }.filter { !$0.isEmpty }.joined(separator: "\n") }
 
     private var emptyText: String {
-        if draftOnly { return "" }
+        if draftOnly && model.liveActive { return "" }
         if session != nil { return L("Phiên nghe này chưa có câu nào.") }
         if model.liveActive { return L("Đang nghe — câu đầu tiên sẽ hiện ngay khi bạn ngắt hơi.") }
         return L("Chưa có gì — hãy nói vào mic, chọn âm thanh máy, thả tệp, hoặc gõ văn bản nguồn bên dưới.")
@@ -1053,7 +1054,7 @@ struct AudioPaneView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if draftOnly {
-                        Text(L("Đang nghe…")).placeholderStyle()
+                        Text(model.liveActive ? L("Đang nghe…") : L("Chưa có giọng đọc")).placeholderStyle()
                     } else if let session {
                         if session.jobs.isEmpty {
                             Text(sessionEmptyText).placeholderStyle()

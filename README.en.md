@@ -131,6 +131,7 @@ Set `BAMBOO_DATA_DIR` to use a different data directory for testing.
 
 | Shortcut | Action |
 |---|---|
+| `⌘⇧N` | Create a new session |
 | `⌘⇧M` | Start / stop listening session |
 | `⌘O` | Choose an audio file |
 | `⌘⇧H` | Show / hide History |
