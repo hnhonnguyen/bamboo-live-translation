@@ -181,6 +181,8 @@ struct Settings: Codable, Equatable {
     var tts_multi_voice: Bool = true
     /// Explicit VietTiny voice for Speaker 2 ("" → auto alternative; Speaker 1 uses `voice`).
     var speaker_2_voice: String = ""
+    /// Whether the in-app MCP (Streamable HTTP) server is enabled.
+    var mcp_enabled: Bool = true
 
     static let `default` = Settings(
         source_lang: "vi",
@@ -196,7 +198,8 @@ struct Settings: Codable, Equatable {
         theme: "light",
         ui_language: "vi",
         tts_multi_voice: true,
-        speaker_2_voice: ""
+        speaker_2_voice: "",
+        mcp_enabled: true
     )
 }
 

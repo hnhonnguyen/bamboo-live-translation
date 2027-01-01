@@ -245,6 +245,11 @@ enum L10n {
         "Bật đọc thành tiếng (TTS)": "Enable text-to-speech (TTS)",
         "Tắt để chỉ dùng nhận dạng + dịch, tiết kiệm CPU.": "Turn off to use recognition + translation only and save CPU.",
         "Phiên trực tiếp": "Live session",
+        "MCP (tích hợp agent)": "MCP (agent integration)",
+        "Bật MCP server": "Enable MCP server",
+        "Cho phép agent điều khiển app qua MCP tại http://127.0.0.1:8765/mcp. Tắt để không mở cổng nào.":
+            "Allow agents to control the app via MCP at http://127.0.0.1:8765/mcp. Turn off to open no port.",
+        "Chưa mở được cổng MCP": "MCP listener is not running",
         "Beam của lượt đọc lại toàn ngữ cảnh": "Beam width for full-context re-decoding",
         "1 = nhanh nhất (greedy), 4 = cân bằng (mặc định), 8 = chính xác nhất nhưng tốn CPU hơn. Chữ hiện trực tiếp luôn dùng greedy.":
             "1 = fastest (greedy), 4 = balanced (default), 8 = most accurate but uses more CPU. Live preview text always uses greedy.",

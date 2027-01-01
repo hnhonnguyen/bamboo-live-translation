@@ -160,7 +160,7 @@ Khi app đang chạy, nó tự mở **MCP Streamable HTTP** chỉ trên localhos
 http://127.0.0.1:8765/mcp
 ```
 
-- Đổi cổng bằng `BAMBOO_MCP_PORT`, tắt bằng `BAMBOO_MCP_DISABLE=1`. Nếu cổng mặc định bận, app tự thử các cổng kế tiếp và ghi URL thực vào `~/Library/Application Support/com.bamboo.livetranslation/mcp-endpoint.json` (và log `mcp.ready` trong `latency.log`).
+- Bật/tắt trực tiếp trong app: **Cài đặt → MCP (tích hợp agent) → Bật MCP server** (lưu vào `settings.json` khóa `mcp_enabled`, mặc định bật). Đổi cổng bằng `BAMBOO_MCP_PORT`, ép tắt bằng `BAMBOO_MCP_DISABLE=1`. Nếu cổng mặc định bận, app tự thử các cổng kế tiếp và ghi URL thực vào `~/Library/Application Support/com.bamboo.livetranslation/mcp-endpoint.json` (và log `mcp.ready` trong `latency.log`).
 - Chỉ bind `127.0.0.1`; kiểm tra `Origin` localhost; không mở cổng ra mạng. App tắt thì MCP tắt theo.
 - Công cụ (18 tool): `bamboo_status`, `bamboo_sources`, `bamboo_set_source`, `bamboo_start`, `bamboo_stop`, `bamboo_new_session`, `bamboo_events`, `bamboo_wait_job`, `bamboo_settings`, `bamboo_update_settings`, `bamboo_history`, `bamboo_job`, `bamboo_submit_file`, `bamboo_submit_text`, `bamboo_stop_playback`, `bamboo_delete_job`, `bamboo_delete_session`, `bamboo_clear_history`.
 - Quy trình live: `bamboo_start` (hoặc `bamboo_set_source` + `bamboo_start`) trả `events_seq`; gọi `bamboo_events` với `after_seq` + `timeout_ms` để nhận NDJSON-style events: `live-state`, `live-update` (partial), `live-preview` (bản dịch nháp), `job-update` (câu đã dịch/TTS), `session-finalize`, `toast`…; `bamboo_stop` để dừng và chạy finalize toàn phiên. `bamboo_submit_file` / `bamboo_submit_text` trả `job_id`, theo dõi bằng `bamboo_events` hoặc `bamboo_wait_job`.

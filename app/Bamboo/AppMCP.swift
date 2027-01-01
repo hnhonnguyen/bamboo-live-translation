@@ -5,19 +5,35 @@ import Foundation
 
 /// MCP server hosted by the running Bamboo app (Streamable HTTP, localhost only).
 ///
-/// Endpoint: `http://127.0.0.1:8765/mcp` (override with `BAMBOO_MCP_PORT`; disable with
-/// `BAMBOO_MCP_DISABLE=1`). Tools control the real app UI/live session (sources, start/stop,
-/// settings, history, file/text submission) and `bamboo_events` streams recorded core events.
+/// Endpoint: `http://127.0.0.1:8765/mcp` (override with `BAMBOO_MCP_PORT`; enable/disable in
+/// Settings → MCP or persist `mcp_enabled` in settings.json; env `BAMBOO_MCP_DISABLE=1` forces it off).
+/// Tools control the real app UI/live session (sources, start/stop, settings, history, file/text
+/// submission) and `bamboo_events` streams recorded core events.
 final class AppMCPServer {
     private weak var model: AppModel?
     private let lock = NSLock()
     private let acceptQueue = DispatchQueue(label: "com.bamboo.mcp.accept", qos: .utility)
     private var listenFD: Int32 = -1
-    private var started = false
+    private var listening = false
     private var terminateObserver: NSObjectProtocol?
-    private(set) var port: UInt16 = 0
-    private(set) var endpointURL = ""
+    private var port: UInt16 = 0
+    private var endpointURL = ""
     private var appVersion = ""
+    private var loggedEnvDisabled = false
+
+    /// True while the HTTP listener is actually bound.
+    var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return listening
+    }
+
+    /// Actual endpoint URL while running ("" when disabled/stopped).
+    var activeEndpointURL: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return listening ? endpointURL : ""
+    }
 
     // MARK: - Event buffer (raw core events + bridge-local toasts)
 
@@ -35,21 +51,30 @@ final class AppMCPServer {
 
     // MARK: - Lifecycle
 
-    func start(model: AppModel) {
+    /// Apply the persisted `mcp_enabled` setting (and env override) on the main thread.
+    /// Starts or stops the localhost listener without restarting the app.
+    func apply(enabled: Bool, model: AppModel) {
         lock.lock()
-        if started {
-            lock.unlock()
-            return
-        }
-        started = true
         self.model = model
-        appVersion = model.version
+        if appVersion.isEmpty { appVersion = model.version }
+        let envDisabled = ProcessInfo.processInfo.environment["BAMBOO_MCP_DISABLE"] == "1"
+        let currently = listening
+        let logEnv = envDisabled && enabled && !loggedEnvDisabled
+        if logEnv { loggedEnvDisabled = true }
         lock.unlock()
-
-        if ProcessInfo.processInfo.environment["BAMBOO_MCP_DISABLE"] == "1" {
-            LatencyLog.log("mcp.disabled")
-            return
+        if logEnv {
+            LatencyLog.log("mcp.disabled", ["reason": "env"])
         }
+        if enabled && !envDisabled {
+            if !currently {
+                startListener()
+            }
+        } else if currently {
+            stopListener(reason: enabled ? "env" : "setting")
+        }
+    }
+
+    private func startListener() {
         let envPort = ProcessInfo.processInfo.environment["BAMBOO_MCP_PORT"].flatMap { UInt16($0) }
         let basePort = envPort ?? 8765
         var bound: (Int32, UInt16)?
@@ -68,47 +93,54 @@ final class AppMCPServer {
             return
         }
         lock.lock()
+        if listening {
+            lock.unlock()
+            shutdown(fd, SHUT_RDWR)
+            close(fd)
+            return
+        }
         listenFD = fd
         port = actualPort
         endpointURL = "http://127.0.0.1:\(actualPort)/mcp"
+        listening = true
         let url = endpointURL
         lock.unlock()
 
         writeEndpointFile(url: url, port: actualPort)
         LatencyLog.log("mcp.ready", ["url": url, "transport": "streamable-http"])
 
-        terminateObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.stop()
+        if terminateObserver == nil {
+            terminateObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.stopListener(reason: "terminate")
+            }
         }
         acceptQueue.async { [weak self] in
             self?.acceptLoop(fd)
         }
     }
 
-    func stop() {
+    private func stopListener(reason: String) {
         lock.lock()
         let fd = listenFD
         listenFD = -1
-        started = false
-        let urlPort = port
+        let was = listening
+        listening = false
+        port = 0
+        endpointURL = ""
         lock.unlock()
+        guard was || fd >= 0 else { return }
         if fd >= 0 {
             shutdown(fd, SHUT_RDWR)
             close(fd)
         }
-        if urlPort != 0 {
-            let dir = LatencyLog.directoryURL.deletingLastPathComponent()
-            let file = dir.appendingPathComponent("mcp-endpoint.json")
-            try? FileManager.default.removeItem(at: file)
-        }
-        if let observer = terminateObserver {
-            NotificationCenter.default.removeObserver(observer)
-            terminateObserver = nil
-        }
+        let dir = LatencyLog.directoryURL.deletingLastPathComponent()
+        let file = dir.appendingPathComponent("mcp-endpoint.json")
+        try? FileManager.default.removeItem(at: file)
+        LatencyLog.log("mcp.stopped", ["reason": reason])
     }
 
     private func writeEndpointFile(url: String, port: UInt16) {
@@ -864,12 +896,18 @@ final class AppMCPServer {
     }
 
     private func snapshotDict(_ model: AppModel) -> [String: Any] {
-        [
+        lock.lock()
+        let mcpRunning = listening
+        let mcpURL = endpointURL
+        lock.unlock()
+        return [
             "app": [
                 "version": model.version,
                 "booted": model.booted,
                 "data_dir": model.dataDir,
-                "mcp_url": endpointURL,
+                "mcp_url": mcpURL,
+                "mcp_running": mcpRunning,
+                "mcp_enabled": model.settings.mcp_enabled,
             ],
             "live": liveState(model),
             "settings": jsonObject(model.settings),
@@ -984,7 +1022,7 @@ final class AppMCPServer {
         let allowed: Set<String> = [
             "source_lang", "target_lang", "voice", "speaker_2_voice", "tts_multi_voice",
             "tts_enabled", "auto_speak", "live_beam", "mt_temperature", "max_new_tokens",
-            "tts_speed", "theme", "ui_language", "mt_model",
+            "tts_speed", "theme", "ui_language", "mt_model", "mcp_enabled",
         ]
         let unknown = patch.keys.filter { !allowed.contains($0) }.sorted()
         if !unknown.isEmpty {
@@ -1086,6 +1124,10 @@ final class AppMCPServer {
             } else {
                 throw RustError.message("mt_model must be a string or null")
             }
+        }
+        if let v = patch["mcp_enabled"] {
+            guard let b = v as? Bool else { throw RustError.message("mcp_enabled must be a boolean") }
+            next.mcp_enabled = b
         }
         model.update { s in
             s = next
@@ -1208,7 +1250,7 @@ final class AppMCPServer {
           },
           {
             "name": "bamboo_update_settings",
-            "description": "Patch app settings (updates the app UI and persists them). Allowed fields: source_lang (code or 'auto'), target_lang, voice (VietTiny voice id), speaker_2_voice, tts_multi_voice, tts_enabled, auto_speak, live_beam (1..8), mt_temperature (0..1.5), max_new_tokens (64..4096), tts_speed (0.25..3, snapped to 0.25), theme (light|dark|glass), ui_language (vi|en), mt_model (string or null). Use bamboo_status.languages for language codes and bamboo_status.viettiny_voices for VietTiny voice ids.",
+            "description": "Patch app settings (updates the app UI and persists them). Allowed fields: source_lang (code or 'auto'), target_lang, voice (VietTiny voice id), speaker_2_voice, tts_multi_voice, tts_enabled, auto_speak, live_beam (1..8), mt_temperature (0..1.5), max_new_tokens (64..4096), tts_speed (0.25..3, snapped to 0.25), theme (light|dark|glass), ui_language (vi|en), mt_model (string or null), mcp_enabled (boolean; false stops this MCP server immediately — restart/re-enable in the app Settings to use it again). Use bamboo_status.languages for language codes and bamboo_status.viettiny_voices for VietTiny voice ids.",
             "inputSchema": {
               "type": "object",
               "properties": {

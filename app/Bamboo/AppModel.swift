@@ -385,7 +385,7 @@ final class AppModel: ObservableObject {
             toast(.error, L("Không khởi động được: {0}", error.localizedDescription))
         }
         // Local MCP server (Streamable HTTP on 127.0.0.1) exposing app UI/live controls to agents.
-        mcp.start(model: self)
+        mcp.apply(enabled: settings.mcp_enabled, model: self)
     }
 
     func refreshMissing() {
@@ -464,6 +464,7 @@ final class AppModel: ObservableObject {
                 L10n.lang = s.ui_language
                 settings = s
                 player.setRate(Float(s.tts_speed))
+                mcp.apply(enabled: s.mcp_enabled, model: self)
             }
 
         case "models-changed":
@@ -649,6 +650,7 @@ final class AppModel: ObservableObject {
         } catch {
             toast(.error, L("Không lưu được cài đặt: {0}", error.localizedDescription))
         }
+        mcp.apply(enabled: settings.mcp_enabled, model: self)
     }
 
     func setSourceLang(_ code: String) {

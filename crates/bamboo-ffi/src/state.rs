@@ -63,6 +63,8 @@ pub struct Settings {
     pub tts_multi_voice: bool,
     /// Explicit VietTiny voice id for Speaker 2 in finalized sessions ("" → auto alternative).
     pub speaker_2_voice: String,
+    /// Whether the in-app MCP (Streamable HTTP) server is enabled.
+    pub mcp_enabled: bool,
 }
 
 impl Default for Settings {
@@ -82,6 +84,7 @@ impl Default for Settings {
             ui_language: "vi".into(),
             tts_multi_voice: true,
             speaker_2_voice: String::new(),
+            mcp_enabled: true,
         }
     }
 }

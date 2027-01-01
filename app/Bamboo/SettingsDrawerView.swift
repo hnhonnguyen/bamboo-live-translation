@@ -18,6 +18,7 @@ struct SettingsDrawerView: View {
                 themeSection
                 ttsSection
                 liveSection
+                mcpSection
                 mtSection
                 dataSection
             }
@@ -216,6 +217,40 @@ struct SettingsDrawerView: View {
                 }
                 .padding(3)
                 .background(Palette.insetFillStrong, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            }
+            .padding(.vertical, 11)
+            rowDivider()
+        }
+    }
+
+    // MARK: - MCP
+
+    private var mcpSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DrawerSectionTitle(title: L("MCP (tích hợp agent)"), detail: "localhost · Streamable HTTP")
+                .padding(.bottom, 2)
+            rowDivider()
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("Bật MCP server"))
+                        .font(uiFont(13.5, .semibold))
+                        .foregroundColor(Palette.ink)
+                    Text(L("Cho phép agent điều khiển app qua MCP tại http://127.0.0.1:8765/mcp. Tắt để không mở cổng nào."))
+                        .font(uiFont(12))
+                        .lineSpacing(2)
+                        .foregroundColor(Palette.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if model.settings.mcp_enabled {
+                        Text(model.mcp.activeEndpointURL.isEmpty ? L("Chưa mở được cổng MCP") : model.mcp.activeEndpointURL)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(Palette.ink3)
+                            .textSelection(.enabled)
+                    }
+                }
+                Spacer(minLength: 8)
+                ToggleSwitchView(isOn: model.settings.mcp_enabled) { v in
+                    model.update { $0.mcp_enabled = v }
+                }
             }
             .padding(.vertical, 11)
             rowDivider()
